@@ -158,7 +158,7 @@ export interface InventoryItem {
   quantity: number;
 }
 
-export type NpcBehaviorMode = 'autonomous' | 'companion';
+export type NpcBehaviorMode = 'autonomous';
 
 export type RecruitRarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
 export type RecruitRole = 'Ksatria' | 'Ronin' | 'Penjaga' | 'Pemburu';
@@ -188,7 +188,6 @@ export type NpcBrainState =
   | 'rest'
   | 'seek_hospital'
   | 'return_loot'
-  | 'follow_player'
   | 'chat';
 
 export interface NpcCompanion {
