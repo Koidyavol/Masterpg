@@ -91,19 +91,19 @@ jobs:
 
               name = path.name.lower()
               if name.endswith(".gradle.kts"):
-                  pattern = r"(?m)^([ \\t]*)mavenCentral\\(\\)[ \\t]*$"
+                  pattern = r"(?m)^([ \t]*)mavenCentral\(\)[ \t]*$"
                   def replacement(match):
                       indent = match.group(1)
                       return (
-                          f'{indent}maven {{ url = uri("{mirror}") }}\\n'
+                          f'{indent}maven {{ url = uri("{mirror}") }}\n'
                           f'{indent}mavenCentral()'
                       )
               elif name.endswith(".gradle"):
-                  pattern = r"(?m)^([ \\t]*)mavenCentral\\(\\)[ \\t]*$"
+                  pattern = r"(?m)^([ \t]*)mavenCentral\(\)[ \t]*$"
                   def replacement(match):
                       indent = match.group(1)
                       return (
-                          f'{indent}maven {{ url "{mirror}" }}\\n'
+                          f'{indent}maven {{ url "{mirror}" }}\n'
                           f'{indent}mavenCentral()'
                       )
               else:
