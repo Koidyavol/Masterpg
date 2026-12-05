@@ -35,6 +35,9 @@ import {
   InventoryItemId,
   NpcCompanion,
   PropType,
+  RecruitRarity,
+  RecruitRole,
+  RecruitSnapshot,
   SlimeEnemy,
   SpriteSheetData,
   TileType,
@@ -86,6 +89,9 @@ export class RpgEngine {
   private spriteSheet: SpriteSheetData;
   private npcSpriteSheet: SpriteSheetData;
   private npc: NpcCompanion;
+  private recruits: NpcCompanion[] = [];
+  private readonly maxCompanions = 6;
+  private recruitCounter = 0;
   private slimes: SlimeEnemy[] = [];
 
   private rafId: number | null = null;
@@ -118,6 +124,11 @@ export class RpgEngine {
     squashX: 1,
     squashY: 1,
     grassSoundCooldown: 0,
+    attackTimer: 0,
+    attackCooldown: 0,
+    attackAngle: 0,
+    attackSwingDir: 1,
+    attackHitIds: new Set<string>(),
   };
 
   // Smooth camera state
@@ -313,6 +324,10 @@ export class RpgEngine {
     this.dashBufferTimer = 0.14;
   }
 
+  public triggerTouchAttack(): void {
+    this.justPressed.add('KeyJ');
+  }
+
   public triggerInteract(): void {
     this.justPressed.add('KeyE');
   }
@@ -326,6 +341,9 @@ export class RpgEngine {
     this.player.hp = this.player.maxHp;
     this.player.invulnTimer = 0.8;
     this.player.stamina = 100;
+    this.player.attackTimer = 0;
+    this.player.attackCooldown = 0;
+    this.player.attackHitIds.clear();
     this.dialogue = null;
     this.activeFacility = null;
     this.camera.x = this.player.x;
@@ -484,6 +502,7 @@ export class RpgEngine {
       this.gameState === 'PAUSED' ||
       this.gameState === 'INVENTORY' ||
       this.gameState === 'FACILITY' ||
+      this.gameState === 'RECRUIT' ||
       this.gameState === 'GAME_OVER'
     ) {
       return;
@@ -528,6 +547,7 @@ export class RpgEngine {
       return;
     }
 
+    this.updatePlayerAttack(dt);
     this.updatePlayerMovement(dt);
     this.updateAutonomousNpcStep(dt);
     this.shareNpcLootIfClose();
@@ -539,106 +559,159 @@ export class RpgEngine {
   }
 
   private shareNpcLootIfClose(): void {
-    if (this.npc.gold <= 0 && this.npc.stones <= 0) return;
-    if (Math.hypot(this.npc.x - this.player.x, this.npc.y - this.player.y) > 26) return;
+    let collectedAny = false;
+    for (const ally of [this.npc, ...this.recruits]) {
+      if (ally.gold <= 0 && ally.stones <= 0) continue;
+      if (Math.hypot(ally.x - this.player.x, ally.y - this.player.y) > 36) continue;
 
-    const sharedGold = this.npc.gold;
-    const sharedStones = this.npc.stones;
-    this.npc.gold = 0;
-    this.npc.stones = 0;
+      const sharedGold = ally.gold;
+      const sharedStones = ally.stones;
+      ally.gold = 0;
+      ally.stones = 0;
+      collectedAny = true;
 
-    if (sharedGold > 0) {
-      this.gold += sharedGold;
-      this.floatingTexts.push({
-        x: this.player.x,
-        y: this.player.y - 18,
-        vy: -20,
-        text: `+${sharedGold} Emas`,
-        color: '#fde047',
-        life: 0,
-        maxLife: 0.85,
-      });
-    }
-    if (sharedStones > 0) {
-      this.inventoryCounts.slime_stone += sharedStones;
-      this.floatingTexts.push({
-        x: this.player.x,
-        y: this.player.y - 25,
-        vy: -20,
-        text: `+${sharedStones} Batu Slime`,
-        color: '#6ee7b7',
-        life: 0,
-        maxLife: 0.9,
-      });
-    }
-    gameAudio.playCoinPickup();
-    setNpcThought(this.npc, 'Ini hasil buruan kita!', 2.0);
-    this.pushHud(true);
-  }
-
-  private updateAutonomousNpcStep(dt: number): void {
-    updateAutonomousNpc(this.npc, {
-      dt,
-      playerX: this.player.x,
-      playerY: this.player.y,
-      isDialogueOpen: Boolean(this.dialogue),
-      slimes: this.slimes,
-      lootDrops: this.lootDrops,
-      collidesAt: (px, py, hw, hh) => this.collidesAt(px, py, hw, hh),
-      onAttackSlash: () => {
-        if (Math.hypot(this.npc.x - this.player.x, this.npc.y - this.player.y) < 165) {
-          gameAudio.playSwordSlash();
-        }
-      },
-      onHitSlime: (slime, dx, dy, dist, damage, angle) => {
-        this.hitSlime(slime, dx, dy, dist, damage, angle, true);
-      },
-      onCollectLoot: (drop) => {
-        const idx = this.lootDrops.indexOf(drop);
-        if (idx === -1) return;
-        this.lootDrops.splice(idx, 1);
-        const nearPlayer =
-          Math.hypot(this.npc.x - this.player.x, this.npc.y - this.player.y) < 165;
-        if (drop.type === 'gold') {
-          this.npc.gold += drop.amount;
-          if (nearPlayer) gameAudio.playCoinPickup();
-          setNpcThought(this.npc, `+${drop.amount} Emas!`);
-        } else {
-          this.npc.stones += drop.amount;
-          if (nearPlayer) gameAudio.playItemPickup();
-          setNpcThought(this.npc, `+${drop.amount} Batu Slime!`);
-        }
-        this.pushHud(true);
-      },
-      onHealEffect: (x, y, text) => {
+      if (sharedGold > 0) {
+        this.gold += sharedGold;
         this.floatingTexts.push({
-          x,
-          y,
-          vy: -18,
-          text,
-          color: '#4ade80',
+          x: this.player.x,
+          y: this.player.y - 18,
+          vy: -20,
+          text: `+${sharedGold} Emas`,
+          color: '#fde047',
           life: 0,
           maxLife: 0.85,
         });
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          this.particles.push({
+      }
+      if (sharedStones > 0) {
+        this.inventoryCounts.slime_stone += sharedStones;
+        this.floatingTexts.push({
+          x: this.player.x,
+          y: this.player.y - 25,
+          vy: -20,
+          text: `+${sharedStones} Batu Slime`,
+          color: '#6ee7b7',
+          life: 0,
+          maxLife: 0.9,
+        });
+      }
+      setNpcThought(ally, ally.id === 'npc_hana' ? 'Ini hasil buruan kita!' : 'Hasil buruan untuk tim!', 2.0);
+    }
+    if (collectedAny) {
+      gameAudio.playCoinPickup();
+      this.pushHud(true);
+    }
+  }
+
+  private updateAutonomousNpcStep(dt: number): void {
+    for (const ally of [this.npc, ...this.recruits]) {
+      updateAutonomousNpc(ally, {
+        dt,
+        playerX: this.player.x,
+        playerY: this.player.y,
+        isDialogueOpen: Boolean(this.dialogue),
+        slimes: this.slimes,
+        lootDrops: this.lootDrops,
+        collidesAt: (px, py, hw, hh) => this.collidesAt(px, py, hw, hh),
+        onAttackSlash: () => {
+          if (Math.hypot(ally.x - this.player.x, ally.y - this.player.y) < 165) {
+            gameAudio.playSwordSlash();
+          }
+        },
+        onHitSlime: (slime, dx, dy, dist, damage, angle) => {
+          this.hitSlime(slime, dx, dy, dist, damage, angle, ally);
+        },
+        onCollectLoot: (drop) => {
+          const idx = this.lootDrops.indexOf(drop);
+          if (idx === -1) return;
+          this.lootDrops.splice(idx, 1);
+          const nearPlayer =
+            Math.hypot(ally.x - this.player.x, ally.y - this.player.y) < 165;
+          if (drop.type === 'gold') {
+            ally.gold += drop.amount;
+            if (nearPlayer) gameAudio.playCoinPickup();
+            setNpcThought(ally, `+${drop.amount} Emas!`);
+          } else {
+            ally.stones += drop.amount;
+            if (nearPlayer) gameAudio.playItemPickup();
+            setNpcThought(ally, `+${drop.amount} Batu Slime!`);
+          }
+          this.pushHud(true);
+        },
+        onHealEffect: (x, y, text) => {
+          this.floatingTexts.push({
             x,
-            y: y + 6,
-            vx: Math.cos(a) * 20,
-            vy: Math.sin(a) * 14 - 8,
-            life: 0,
-            maxLife: 0.42,
-            size: 2,
+            y,
+            vy: -18,
+            text,
             color: '#4ade80',
-            alpha: 0.9,
+            life: 0,
+            maxLife: 0.85,
           });
-        }
-      },
-      onDashDust: (x, y) => {
-        this.spawnDustBurst(x, y, 5);
-      },
-    });
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            this.particles.push({
+              x,
+              y: y + 6,
+              vx: Math.cos(a) * 20,
+              vy: Math.sin(a) * 14 - 8,
+              life: 0,
+              maxLife: 0.42,
+              size: 2,
+              color: '#4ade80',
+              alpha: 0.9,
+            });
+          }
+        },
+        onDashDust: (x, y) => {
+          this.spawnDustBurst(x, y, 5);
+        },
+      });
+    }
+  }
+
+  private startPlayerAttack(): void {
+    if (this.player.attackCooldown > 0 || this.gameState !== 'PLAYING') return;
+    const dir = this.facingToVec(this.player.facing);
+    this.player.attackAngle = Math.atan2(dir.y, dir.x);
+    this.player.attackTimer = 0.16;
+    this.player.attackCooldown = 0.34;
+    this.player.attackSwingDir = this.player.attackSwingDir === 1 ? -1 : 1;
+    this.player.attackHitIds.clear();
+    this.player.vx += dir.x * 22;
+    this.player.vy += dir.y * 22;
+    this.player.squashX = 1.16;
+    this.player.squashY = 0.86;
+    gameAudio.playSwordSlash();
+  }
+
+  private updatePlayerAttack(dt: number): void {
+    if (this.player.attackCooldown > 0) {
+      this.player.attackCooldown = Math.max(0, this.player.attackCooldown - dt);
+    }
+    if (this.justPressed.has('KeyJ') || this.justPressed.has('KeyF')) {
+      this.startPlayerAttack();
+    }
+    if (this.player.attackTimer <= 0) return;
+
+    this.player.attackTimer = Math.max(0, this.player.attackTimer - dt);
+    const reach = 25;
+    const ox = this.player.x;
+    const oy = this.player.y - 5;
+    for (const slime of this.slimes) {
+      if (slime.dead || this.player.attackHitIds.has(slime.id)) continue;
+      const dx = slime.x - ox;
+      const dy = slime.y - 4 - oy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > reach + slime.radius) continue;
+      const angleToSlime = Math.atan2(dy, dx);
+      let diff = angleToSlime - this.player.attackAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) <= 1.25 || dist < 11) {
+        this.player.attackHitIds.add(slime.id);
+        this.hitSlime(slime, dx, dy, dist, 2, this.player.attackAngle, null);
+      }
+    }
   }
 
   private updatePlayerMovement(dt: number): void {
@@ -1102,7 +1175,7 @@ export class RpgEngine {
     dist: number,
     damage = 1,
     attackAngle = 0,
-    fromNpc = false
+    attacker: NpcCompanion | null = null
   ): void {
     slime.hp -= damage;
     slime.hitFlashTimer = 0.11;
@@ -1117,7 +1190,7 @@ export class RpgEngine {
     }
 
     const nearPlayer = Math.hypot(slime.x - this.player.x, slime.y - this.player.y) < 165;
-    if (!fromNpc) {
+    if (!attacker) {
       this.hitstopTimer = slime.hp <= 0 ? 0.045 : 0.032;
       this.camera.shakeMag = slime.hp <= 0 ? 2.4 : 1.5;
     }
@@ -1128,7 +1201,7 @@ export class RpgEngine {
         y: slime.y - 12,
         vy: -26,
         text: damage > 1 ? `-${damage}!` : `-${damage}`,
-        color: fromNpc ? '#f0abfc' : damage > 1 ? '#fde047' : '#ffffff',
+        color: attacker ? '#f0abfc' : damage > 1 ? '#fde047' : '#ffffff',
         life: 0,
         maxLife: 0.55,
       });
@@ -1155,9 +1228,9 @@ export class RpgEngine {
     if (slime.hp <= 0) {
       slime.dead = true;
       slime.respawnTimer = 14;
-      if (fromNpc) {
-        this.npc.slimesDefeated += 1;
-        setNpcThought(this.npc, 'Kena kau!', 1.8);
+      if (attacker) {
+        attacker.slimesDefeated += 1;
+        setNpcThought(attacker, 'Kena kau!', 1.8);
       } else {
         this.slimesDefeated += 1;
       }
@@ -1365,18 +1438,18 @@ export class RpgEngine {
   }
 
   public healAtHospital(): boolean {
-    const npcNeeds = this.npc.hp < this.npc.maxHp;
-    const playerNeeds = this.player.hp < this.player.maxHp;
-    if (!npcNeeds && !playerNeeds) return false;
+    const allies = [this.npc, ...this.recruits];
+    const anyoneNeeds = allies.some((ally) => ally.hp < ally.maxHp) || this.player.hp < this.player.maxHp;
+    if (!anyoneNeeds) return false;
 
-    this.npc.hp = this.npc.maxHp;
+    for (const ally of allies) ally.hp = ally.maxHp;
     this.player.hp = this.player.maxHp;
     gameAudio.playHealOrCraft();
     setNpcThought(this.npc, 'Tubuh terasa segar lagi!', 2.4, true);
 
     const targets = [
-      { x: this.player.x, y: this.player.y, show: playerNeeds },
-      { x: this.npc.x, y: this.npc.y, show: npcNeeds },
+      { x: this.player.x, y: this.player.y, show: this.player.hp === this.player.maxHp },
+      ...allies.map((ally) => ({ x: ally.x, y: ally.y, show: true })),
     ];
     for (const t of targets) {
       if (!t.show) continue;
@@ -1407,6 +1480,85 @@ export class RpgEngine {
 
     this.pushHud(true);
     return true;
+  }
+
+  public recruitGacha(count: 1 | 5): RecruitSnapshot[] {
+    const occupied = 1 + this.recruits.length;
+    if (occupied + count > this.maxCompanions) return [];
+    const cost = count === 5 ? 350 : 80;
+    if (this.gold < cost) return [];
+
+    this.gold -= cost;
+    const results: RecruitSnapshot[] = [];
+    const firstNames = ['Aren', 'Raka', 'Mira', 'Sora', 'Kael', 'Luna', 'Damar', 'Nara', 'Tara', 'Riven', 'Kirana', 'Bima', 'Elara', 'Reno', 'Ayla', 'Davin'];
+    const surnames = ['Valen', 'Arden', 'Raven', 'Ashford', 'Windell', 'Morrow', 'Eld', 'Veyra'];
+    const rolePool: RecruitRole[] = ['Ksatria', 'Ronin', 'Penjaga', 'Pemburu'];
+
+    for (let i = 0; i < count; i++) {
+      const roll = Math.random() * 100;
+      const rarity: RecruitRarity =
+        roll < 3 ? 'Legendary' : roll < 14 ? 'Epic' : roll < 42 ? 'Rare' : 'Common';
+      const role = rolePool[Math.floor(Math.random() * rolePool.length)];
+      let name = '';
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const candidate = `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${surnames[Math.floor(Math.random() * surnames.length)]}`;
+        if (![this.npc, ...this.recruits].some((ally) => ally.name === candidate)) {
+          name = candidate;
+          break;
+        }
+      }
+      if (!name) name = `Petarung ${this.recruitCounter + 1}`;
+
+      const stats: Record<RecruitRarity, { hp: number; damage: number; weaponLevel: number }> = {
+        Common: { hp: 5, damage: 1, weaponLevel: 1 },
+        Rare: { hp: 7, damage: 2, weaponLevel: 2 },
+        Epic: { hp: 9, damage: 3, weaponLevel: 3 },
+        Legendary: { hp: 11, damage: 4, weaponLevel: 4 },
+      };
+      const base = stats[rarity];
+      const hpBonus = role === 'Penjaga' ? 3 : role === 'Ksatria' ? 2 : 0;
+      const damageBonus = role === 'Ronin' || role === 'Pemburu' ? 1 : 0;
+      const ally = createAutonomousNpc();
+      const id = `recruit_${++this.recruitCounter}`;
+      ally.id = id;
+      ally.name = name;
+      ally.x = this.player.x + 20 + i * 7;
+      ally.y = this.player.y + 16 + (i % 2) * 8;
+      if (this.collidesAt(ally.x, ally.y, 4, 3)) {
+        ally.x = this.npc.x + 18 + i * 5;
+        ally.y = this.npc.y + 12;
+      }
+      ally.hp = base.hp + hpBonus;
+      ally.maxHp = ally.hp;
+      ally.weaponDamage = base.damage + damageBonus;
+      ally.weaponLevel = base.weaponLevel;
+      ally.weaponName = role === 'Pemburu' ? 'Busur Pemburu' : role === 'Penjaga' ? 'Perisai Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
+      ally.rarity = rarity;
+      ally.role = role;
+      ally.behaviorMode = 'companion';
+      ally.brainState = 'follow_player';
+      ally.currentGoalLabel = 'Pemain';
+      ally.waypoints = [];
+      ally.thoughtText = 'Siap bertempur bersama!';
+      ally.thoughtTimer = 3.2;
+      ally.thoughtCooldown = 0;
+      this.recruits.push(ally);
+      results.push({
+        id,
+        name,
+        rarity,
+        role,
+        hp: ally.hp,
+        maxHp: ally.maxHp,
+        weaponName: ally.weaponName,
+        weaponDamage: ally.weaponDamage,
+        slimesDefeated: ally.slimesDefeated,
+      });
+    }
+
+    gameAudio.playCoinsTrade();
+    this.pushHud(true);
+    return results;
   }
 
   public upgradeNpcWeapon(): boolean {
@@ -1803,7 +1955,7 @@ export class RpgEngine {
       | { kind: 'prop'; y: number; prop: WorldProp }
       | { kind: 'slime'; y: number; slime: SlimeEnemy }
       | { kind: 'loot'; y: number; drop: WorldLootDrop }
-      | { kind: 'npc'; y: number }
+      | { kind: 'npc'; y: number; npc: NpcCompanion }
       | { kind: 'player'; y: number };
 
     const queue: RenderItem[] = visibleProps.map((prop) => ({ kind: 'prop', y: prop.y, prop }));
@@ -1828,13 +1980,15 @@ export class RpgEngine {
         queue.push({ kind: 'loot', y: drop.y, drop });
       }
     }
-    if (
-      this.npc.x >= viewLeftWorld - 32 &&
-      this.npc.x <= viewRightWorld + 32 &&
-      this.npc.y >= viewTopWorld - 32 &&
-      this.npc.y <= viewBottomWorld + 32
-    ) {
-      queue.push({ kind: 'npc', y: this.npc.y });
+    for (const ally of [this.npc, ...this.recruits]) {
+      if (
+        ally.x >= viewLeftWorld - 32 &&
+        ally.x <= viewRightWorld + 32 &&
+        ally.y >= viewTopWorld - 32 &&
+        ally.y <= viewBottomWorld + 32
+      ) {
+        queue.push({ kind: 'npc', y: ally.y, npc: ally });
+      }
     }
     if (this.gameState !== 'TITLE_MENU') {
       queue.push({ kind: 'player', y: this.player.y });
@@ -1860,21 +2014,32 @@ export class RpgEngine {
       } else if (item.kind === 'loot') {
         this.drawLootDrop(ctx, item.drop);
       } else if (item.kind === 'npc') {
-        this.drawNpc(ctx);
-        if (this.npc.attackTimer > 0) {
+        this.drawNpc(ctx, item.npc);
+        if (item.npc.attackTimer > 0) {
           this.drawKatanaSlashFor(
             ctx,
-            this.npc.x,
-            this.npc.y - 6,
-            this.npc.attackTimer,
-            this.npc.attackAngle,
-            this.npc.attackSwingDir,
-            getWeaponTier(this.npc.weaponLevel).slashColor
+            item.npc.x,
+            item.npc.y - 6,
+            item.npc.attackTimer,
+            item.npc.attackAngle,
+            item.npc.attackSwingDir,
+            getWeaponTier(item.npc.weaponLevel).slashColor
           );
         }
-        drawNpcThoughtBubble(ctx, this.npc, this.elapsedTime);
+        drawNpcThoughtBubble(ctx, item.npc, this.elapsedTime);
       } else {
         this.drawPlayer(ctx);
+        if (this.player.attackTimer > 0) {
+          this.drawKatanaSlashFor(
+            ctx,
+            this.player.x,
+            this.player.y - 6,
+            this.player.attackTimer,
+            this.player.attackAngle,
+            this.player.attackSwingDir,
+            '#fbbf24'
+          );
+        }
       }
     }
 
@@ -2031,28 +2196,35 @@ export class RpgEngine {
     ctx.restore();
   }
 
-  private drawNpc(ctx: CanvasRenderingContext2D): void {
+  private drawNpc(ctx: CanvasRenderingContext2D, npc: NpcCompanion): void {
     const sheet = this.npcSpriteSheet;
-    const nx = this.npc.x;
-    const ny = this.npc.y;
+    const nx = npc.x;
+    const ny = npc.y;
 
     ctx.fillStyle = 'rgba(10, 18, 12, 0.36)';
     ctx.fillRect(Math.round(nx - 5), Math.round(ny - 2), 10, 3);
 
-    const row = sheet.rowMap[this.npc.facing] ?? 0;
-    const col = this.npc.isMoving ? Math.floor(this.npc.animDistance) % sheet.cols : 0;
-
+    const row = sheet.rowMap[npc.facing] ?? 0;
+    const col = npc.isMoving ? Math.floor(npc.animDistance) % sheet.cols : 0;
     const isHiRes = sheet.frameHeight > 64;
     const drawH = isHiRes ? 24 : 16;
     const drawW = (sheet.frameWidth / sheet.frameHeight) * drawH;
-    const idleBreath = !this.npc.isMoving ? Math.sin(this.elapsedTime * 3.1 + 1.2) * 0.024 : 0;
-    const blinkHidden =
-      this.npc.invulnTimer > 0 && Math.floor(this.npc.invulnTimer * 18) % 2 === 1;
+    const idleBreath = !npc.isMoving ? Math.sin(this.elapsedTime * 3.1 + 1.2) * 0.024 : 0;
+    const blinkHidden = npc.invulnTimer > 0 && Math.floor(npc.invulnTimer * 18) % 2 === 1;
+
+    if (npc.id !== 'npc_hana') {
+      const rarityColor =
+        npc.rarity === 'Legendary' ? '#fbbf24' :
+        npc.rarity === 'Epic' ? '#c084fc' :
+        npc.rarity === 'Rare' ? '#38bdf8' : '#94a3b8';
+      ctx.fillStyle = rarityColor;
+      ctx.fillRect(Math.round(nx - 2), Math.round(ny - 29), 4, 2);
+    }
 
     if (!blinkHidden) {
       ctx.save();
       ctx.translate(nx, ny);
-      ctx.scale(this.npc.squashX - idleBreath, this.npc.squashY + idleBreath);
+      ctx.scale(npc.squashX - idleBreath, npc.squashY + idleBreath);
       if (isHiRes) {
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
@@ -2072,16 +2244,15 @@ export class RpgEngine {
       ctx.imageSmoothingEnabled = false;
     }
 
-    // Subtle tiny HP bar when Hana is hurt in battle
-    if (this.npc.hp < this.npc.maxHp) {
+    if (npc.hp < npc.maxHp) {
       const bw = 12;
       ctx.fillStyle = '#090d0b';
       ctx.fillRect(Math.round(nx - bw / 2 - 1), Math.round(ny - 26), bw + 2, 3);
-      ctx.fillStyle = '#d946ef';
+      ctx.fillStyle = npc.id === 'npc_hana' ? '#d946ef' : '#34d399';
       ctx.fillRect(
         Math.round(nx - bw / 2),
         Math.round(ny - 25),
-        Math.round((bw * this.npc.hp) / this.npc.maxHp),
+        Math.round((bw * npc.hp) / npc.maxHp),
         1
       );
     }
@@ -2231,13 +2402,15 @@ export class RpgEngine {
     mctx.lineWidth = 1;
     mctx.strokeRect(vx, vy, vw, vh);
 
-    // Draw Hana autonomous NPC marker on minimap
-    const nx = this.npc.x * scaleX;
-    const ny = this.npc.y * scaleY;
-    mctx.fillStyle = '#111827';
-    mctx.fillRect(nx - 2, ny - 2, 4, 4);
-    mctx.fillStyle = '#e879f9';
-    mctx.fillRect(nx - 1, ny - 1, 2.5, 2.5);
+    // Draw the whole party on the minimap
+    for (const ally of [this.npc, ...this.recruits]) {
+      const nx = ally.x * scaleX;
+      const ny = ally.y * scaleY;
+      mctx.fillStyle = '#111827';
+      mctx.fillRect(nx - 2, ny - 2, 4, 4);
+      mctx.fillStyle = ally.id === 'npc_hana' ? '#e879f9' : '#34d399';
+      mctx.fillRect(nx - 1, ny - 1, 2.5, 2.5);
+    }
 
     // Draw Player marker
     const px = this.player.x * scaleX;
@@ -2283,6 +2456,7 @@ export class RpgEngine {
       ? 'Bicara dengan Hana'
       : this.nearestInteractable?.interactTitle ?? null;
     const npcBrainLabel = getNpcBrainLabel(this.npc);
+    const partySignature = this.recruits.map((ally) => `${ally.id}:${ally.hp}:${ally.slimesDefeated}`).join(',');
 
     const signature = [
       regionName,
@@ -2306,8 +2480,10 @@ export class RpgEngine {
       this.inventoryCounts.great_potion,
       this.npc.hp,
       this.npc.slimesDefeated,
+      partySignature,
       this.npc.behaviorMode,
       this.npc.weaponLevel,
+      this.recruits.length,
       npcBrainLabel,
       this.spriteSheet.isCustom ? this.spriteSheet.label : '',
     ].join('|');
@@ -2336,6 +2512,18 @@ export class RpgEngine {
       slimesDefeated: this.slimesDefeated,
       gold: this.gold,
       inventory: this.buildInventorySnapshot(),
+      companions: [this.npc, ...this.recruits].map((ally) => ({
+        id: ally.id,
+        name: ally.name,
+        rarity: ally.rarity ?? 'Common',
+        role: ally.role ?? 'Ksatria',
+        hp: ally.hp,
+        maxHp: ally.maxHp,
+        weaponName: ally.weaponName,
+        weaponDamage: ally.weaponDamage,
+        slimesDefeated: ally.slimesDefeated,
+      })),
+      maxCompanions: this.maxCompanions,
       customSpriteName: this.spriteSheet.isCustom ? this.spriteSheet.label : null,
       npcStatus: {
         name: this.npc.name,
