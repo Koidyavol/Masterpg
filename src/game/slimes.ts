@@ -23,12 +23,28 @@ export function createTopLeftSlimes(world: WorldData): SlimeEnemy[] {
     { tx: 38, ty: 18, variant: 'blue' },
     // Forest King Slime near the far top-left glade
     { tx: 14, ty: 13, variant: 'king' },
+    // Ancient Ruins
+    { tx: 84, ty: 28, variant: 'blue' },
+    { tx: 96, ty: 30, variant: 'green' },
+    { tx: 89, ty: 18, variant: 'blue' },
+    { tx: 97, ty: 20, variant: 'green' },
+    { tx: 91, ty: 36, variant: 'king' },
+    // Sunlit Meadow
+    { tx: 15, ty: 76, variant: 'green' },
+    { tx: 27, ty: 87, variant: 'blue' },
+    { tx: 39, ty: 82, variant: 'green' },
+    { tx: 43, ty: 94, variant: 'blue' },
+    // Highland Ridge and camp outskirts
+    { tx: 80, ty: 84, variant: 'green' },
+    { tx: 95, ty: 86, variant: 'blue' },
+    { tx: 83, ty: 97, variant: 'green' },
+    { tx: 98, ty: 96, variant: 'king' },
   ];
 
   const isWalkable = (px: number, py: number): boolean => {
     const tx = Math.floor(px / TILE_SIZE);
     const ty = Math.floor(py / TILE_SIZE);
-    if (tx < 4 || ty < 4 || tx >= 46 || ty >= 44) return false;
+    if (tx < 4 || ty < 4 || tx >= 104 || ty >= 104) return false;
     if (world.solidTiles[ty * MAP_WIDTH + tx] === 1) return false;
     for (const prop of world.props) {
       if (!prop.collider) continue;
