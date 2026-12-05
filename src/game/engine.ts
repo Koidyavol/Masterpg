@@ -1711,14 +1711,22 @@ export class RpgEngine {
       const dxToPlayer = this.player.x - slime.x;
       const dyToPlayer = this.player.y - slime.y;
       const distToPlayer = Math.hypot(dxToPlayer, dyToPlayer);
-      const dxToNpc = this.npc.x - slime.x;
-      const dyToNpc = this.npc.y - slime.y;
-      const distToNpc = Math.hypot(dxToNpc, dyToNpc);
-
-      const chaseNpc = distToNpc < distToPlayer && distToNpc < 95;
-      const dxTarget = chaseNpc ? dxToNpc : dxToPlayer;
-      const dyTarget = chaseNpc ? dyToNpc : dyToPlayer;
-      const distTarget = chaseNpc ? distToNpc : distToPlayer;
+      let targetAlly: NpcCompanion | null = null;
+      let dxTarget = dxToPlayer;
+      let dyTarget = dyToPlayer;
+      let distTarget = distToPlayer;
+      for (const ally of [this.npc, ...this.recruits]) {
+        if (ally.hp <= 0) continue;
+        const dx = ally.x - slime.x;
+        const dy = ally.y - slime.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < distTarget && dist < 95) {
+          targetAlly = ally;
+          dxTarget = dx;
+          dyTarget = dy;
+          distTarget = dist;
+        }
+      }
       const distToSpawn = Math.hypot(slime.spawnX - slime.x, slime.spawnY - slime.y);
 
       slime.stateTimer -= dt;
@@ -1795,21 +1803,27 @@ export class RpgEngine {
         slime.hopPhase += dt * (moveSpd * 0.04);
       }
 
-      // Check NPC contact damage
-      if (
-        this.npc.invulnTimer <= 0 &&
-        this.npc.dashTimer <= 0 &&
-        distToNpc < slime.radius + 5
-      ) {
-        this.npc.hp = Math.max(0, this.npc.hp - 1);
-        this.npc.invulnTimer = 0.95;
-        const kInv = 1 / Math.max(0.01, distToNpc);
-        this.npc.vx = dxToNpc * kInv * 115;
-        this.npc.vy = dyToNpc * kInv * 115;
+      // Monster contact damage can hit any member of the active party.
+      for (const ally of [this.npc, ...this.recruits]) {
+        const dxToAlly = ally.x - slime.x;
+        const dyToAlly = ally.y - slime.y;
+        const distToAlly = Math.hypot(dxToAlly, dyToAlly);
+        if (
+          ally.hp <= 0 ||
+          ally.invulnTimer > 0 ||
+          ally.dashTimer > 0 ||
+          distToAlly >= slime.radius + 5
+        ) continue;
+
+        ally.hp = Math.max(0, ally.hp - 1);
+        ally.invulnTimer = 0.95;
+        const kInv = 1 / Math.max(0.01, distToAlly);
+        ally.vx = dxToAlly * kInv * 115;
+        ally.vy = dyToAlly * kInv * 115;
         if (distToPlayer < 165) {
           this.floatingTexts.push({
-            x: this.npc.x,
-            y: this.npc.y - 20,
+            x: ally.x,
+            y: ally.y - 20,
             vy: -20,
             text: '-1',
             color: '#f87171',
@@ -1817,14 +1831,14 @@ export class RpgEngine {
             maxLife: 0.55,
           });
         }
-        if (this.npc.hp <= 0) {
-          // Hana retreats to Starter Village to recover
-          this.npc.x = 57 * TILE_SIZE + 8;
-          this.npc.y = 61 * TILE_SIZE + 8;
-          this.npc.hp = 4;
-          this.npc.waypoints = [];
-          this.npc.brainState = 'rest';
-          setNpcThought(this.npc, 'Mundur ke desa...', 2.5, true);
+        if (ally.hp <= 0) {
+          // A downed companion retreats to the village and recovers before rejoining.
+          ally.x = 57 * TILE_SIZE + 8;
+          ally.y = 61 * TILE_SIZE + 8;
+          ally.hp = Math.max(1, Math.ceil(ally.maxHp * 0.4));
+          ally.waypoints = [];
+          ally.brainState = 'rest';
+          setNpcThought(ally, 'Mundur untuk memulihkan diri...', 2.5, true);
         }
         this.pushHud(true);
       }
