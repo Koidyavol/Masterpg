@@ -191,7 +191,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
         </div>
 
         <div className="px-4 sm:px-5 py-3 border-t border-[#4b3960] bg-[#130e1d] flex items-center justify-between gap-3">
-          <span className="text-[10px] text-[#9684ad]">Maksimal 6 anggota termasuk Hana</span>
+          <span className="text-[10px] text-[#9684ad]">Maksimal {maxCompanions} anggota termasuk Hana</span>
           <button type="button" onClick={onClose} className="px-5 py-2 rounded bg-[#b99be2] hover:bg-[#d4b8f7] text-[#1a1425] font-pixel text-xs shadow-[0_2px_0_#70568f]">
             Kembali ke Dunia
           </button>
