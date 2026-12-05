@@ -9,7 +9,7 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #0e1512;
+    background-color: #0d0a14;
     font-family: "Plus Jakarta Sans", system-ui, sans-serif;
   }
 }
@@ -27,3 +27,62 @@
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
+
+/* Ronin-violet UI finish: tactile pixel buttons that match the purple sprite palette. */
+:root {
+  color-scheme: dark;
+  --ronin-ink: #0d0a14;
+  --ronin-panel: #1a1526;
+  --ronin-raised: #302443;
+  --ronin-line: #705889;
+  --ronin-trim: #b99be2;
+  --ronin-highlight: #d4b8f7;
+  --ronin-text: #f5efff;
+  --ronin-muted: #b3a5c8;
+}
+
+button {
+  border-radius: 5px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 3px 0 rgba(5, 3, 10, 0.62);
+  transition:
+    filter 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 0 rgba(5, 3, 10, 0.62);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  filter: saturate(0.55) brightness(0.82);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--ronin-highlight);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+  accent-color: var(--ronin-trim);
+}
+
+::selection {
+  color: #160f22;
+  background: #c9b3f2;
+}
+
