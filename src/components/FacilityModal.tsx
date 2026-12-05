@@ -5,7 +5,7 @@ import {
   SLIME_STONE_SELL_PRICE,
   WEAPON_TIERS,
 } from '../game/facilities';
-import { FacilityType, HudSnapshot, InventoryItem } from '../game/types';
+import { FacilityType, HudSnapshot, InventoryItem, RecruitSnapshot } from '../game/types';
 
 interface FacilityModalProps {
   facility: FacilityType;
@@ -13,6 +13,7 @@ interface FacilityModalProps {
   playerHp: number;
   playerMaxHp: number;
   npcStatus: HudSnapshot['npcStatus'];
+  companions: RecruitSnapshot[];
   inventory: InventoryItem[];
   onHealHospital: () => void;
   onUpgradeWeapon: () => void;
@@ -27,6 +28,7 @@ export function FacilityModal({
   playerHp,
   playerMaxHp,
   npcStatus,
+  companions,
   inventory,
   onHealHospital,
   onUpgradeWeapon,
@@ -46,7 +48,7 @@ export function FacilityModal({
   };
 
   const subtitleMap: Record<FacilityType, string> = {
-    hospital: 'Klinik Pemulihan Hana & Penjelajah',
+    hospital: 'Klinik Pemulihan Seluruh Pasukan',
     blacksmith: 'Bengkel Tempa & Upgrade Senjata Hana',
     item_shop: 'Beli Potion & Jual Drop Monster',
   };
@@ -62,7 +64,10 @@ export function FacilityModal({
     gold >= nextTier.goldCost &&
     stoneQty >= nextTier.stoneCost;
 
-  const anyoneHurt = npcStatus.hp < npcStatus.maxHp || playerHp < playerMaxHp;
+  const anyoneHurt =
+    npcStatus.hp < npcStatus.maxHp ||
+    playerHp < playerMaxHp ||
+    companions.some((member) => member.hp < member.maxHp);
 
   const npcCondition =
     npcStatus.hp <= 2
@@ -168,9 +173,7 @@ export function FacilityModal({
               </div>
 
               <p className="text-xs sm:text-sm text-[#b5c2b8] leading-relaxed">
-                Perawatan di Rumah Sakit Eldoria gratis untuk semua petualang.
-                Hana juga akan berjalan ke sini sendiri jika HP-nya menipis saat
-                berburu Slime.
+                Perawatan di Rumah Sakit Eldoria gratis untuk seluruh pasukan. Anggota yang terluka akan dipulihkan sekaligus.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
@@ -185,7 +188,7 @@ export function FacilityModal({
                   }`}
                 >
                   {anyoneHurt
-                    ? 'Pulihkan Hana & Penjelajah (Gratis)'
+                    ? 'Pulihkan Seluruh Pasukan (Gratis)'
                     : 'Semua HP Sudah Penuh'}
                 </button>
                 <button
