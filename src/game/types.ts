@@ -4,7 +4,8 @@ export type GameState =
   | 'PAUSED'
   | 'INVENTORY'
   | 'FACILITY'
-  | 'GAME_OVER';
+  | 'GAME_OVER'
+  | 'RECRUIT';
 
 export type FacilityType = 'hospital' | 'blacksmith' | 'item_shop';
 
@@ -159,6 +160,21 @@ export interface InventoryItem {
 
 export type NpcBehaviorMode = 'autonomous' | 'companion';
 
+export type RecruitRarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
+export type RecruitRole = 'Ksatria' | 'Ronin' | 'Penjaga' | 'Pemburu';
+
+export interface RecruitSnapshot {
+  id: string;
+  name: string;
+  rarity: RecruitRarity;
+  role: RecruitRole;
+  hp: number;
+  maxHp: number;
+  weaponName: string;
+  weaponDamage: number;
+  slimesDefeated: number;
+}
+
 export type NpcBrainState =
   | 'explore'
   | 'hunt_slime'
@@ -185,6 +201,8 @@ export interface NpcCompanion {
   weaponLevel: number;
   weaponName: string;
   weaponDamage: number;
+  rarity?: RecruitRarity;
+  role?: RecruitRole;
   invulnTimer: number;
   dashTimer: number;
   dashCooldown: number;
@@ -236,6 +254,8 @@ export interface HudSnapshot {
   slimesDefeated: number;
   gold: number;
   inventory: InventoryItem[];
+  companions: RecruitSnapshot[];
+  maxCompanions: number;
   customSpriteName: string | null;
   npcStatus: {
     name: string;
