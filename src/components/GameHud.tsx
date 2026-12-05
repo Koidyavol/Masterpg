@@ -135,7 +135,7 @@ export function GameHud({
 
           <div className="mt-1 text-[11px] text-[#e9d5ff] font-mono-tabular truncate">
             <span className="text-[#e879f9] font-semibold">
-              {hud.npcStatus.name} Lv.{hud.npcStatus.weaponLevel}
+              {hud.npcStatus.name} Lv.{hud.npcStatus.level}
             </span>
             <span aria-hidden="true"> · </span>
             <span className="text-[#f0abfc]">
