@@ -74,9 +74,25 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
             <div className="rounded-md bg-[#251d33] border border-[#604a78] p-3">
               <div className="text-[10px] uppercase tracking-wider text-[#a494ba]">Peluang Rekrutmen</div>
               <div className="mt-1 text-xs text-[#dfd6ed] leading-relaxed">
-                <span className="text-amber-300">Legendaris 3%</span> · <span className="text-purple-300">Epik 11%</span>
+                <span className="text-amber-300">Legendaris 3% (termasuk Kuroha 1%)</span> · <span className="text-purple-300">Epik 11%</span>
                 <br />
                 <span className="text-sky-300">Langka 28%</span> · Biasa 58%
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-md border border-[#a33c4d] bg-gradient-to-r from-[#27151b] to-[#1a1526] p-3">
+            <div className="flex items-center gap-3">
+              <div
+                className="w-14 h-14 shrink-0 rounded-md border border-[#d36a7d] pixelated"
+                style={{ backgroundImage: "url('/assets/aistudio/kuroha_gacha_sheet.webp')", backgroundSize: '400% 400%', backgroundPosition: '0% 0%' }}
+                role="img"
+                aria-label="Potret Kuroha"
+              />
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-wider text-[#f0a0ad]">Karakter Eksklusif Gacha · 1%</div>
+                <div className="font-pixel text-sm text-[#fff0f2]">Kuroha — Ronin Legendaris</div>
+                <div className="mt-1 text-[11px] text-[#cdb5bc]">Karakter unik. Hanya dapat direkrut satu kali dalam satu sesi permainan.</div>
               </div>
             </div>
           </div>
@@ -110,9 +126,22 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
                   const style = rarityStyles[member.rarity];
                   return (
                     <div key={member.id} className={`rounded border bg-[#201a2b] p-3 ${style.border}`}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="font-semibold text-sm text-[#f5efff]">{member.name}</div>
-                        <span className={`text-[10px] font-bold ${style.text}`}>{style.label}</span>
+                      <div className="flex items-center gap-2">
+                        {member.spriteId === 'kuroha' && (
+                          <div
+                            className="w-12 h-12 shrink-0 rounded border border-[#d36a7d] pixelated"
+                            style={{ backgroundImage: "url('/assets/aistudio/kuroha_gacha_sheet.webp')", backgroundSize: '400% 400%', backgroundPosition: '0% 0%' }}
+                            role="img"
+                            aria-label="Kuroha"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="font-semibold text-sm text-[#f5efff]">{member.name}</div>
+                            <span className={`text-[10px] font-bold ${style.text}`}>{style.label}</span>
+                          </div>
+                          {member.spriteId === 'kuroha' && <div className="mt-0.5 text-[10px] text-[#f0a0ad]">Karakter eksklusif</div>}
+                        </div>
                       </div>
                       <div className="mt-1 text-[11px] text-[#b3a5c8]">{member.role} · {member.weaponName}</div>
                       <div className="mt-1 text-[10px] text-[#bda0ed]">{member.armorName} · {Math.round(member.armorLevel * 15)}% pertahanan</div>
@@ -137,9 +166,18 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
                 const style = rarityStyles[member.rarity];
                 return (
                   <div key={member.id} className={`flex items-center gap-3 rounded-md border bg-[#241d32] p-3 ${style.border}`}>
-                    <div className="w-8 h-8 shrink-0 rounded bg-[#23372a] flex items-center justify-center text-[#b99be2] font-pixel text-xs">
-                      {index === 0 ? 'H' : index}
-                    </div>
+                    {member.spriteId === 'kuroha' ? (
+                      <div
+                        className="w-12 h-12 shrink-0 rounded border border-[#d36a7d] pixelated"
+                        style={{ backgroundImage: "url('/assets/aistudio/kuroha_gacha_sheet.webp')", backgroundSize: '400% 400%', backgroundPosition: '0% 0%' }}
+                        role="img"
+                        aria-label="Kuroha"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 shrink-0 rounded bg-[#23372a] flex items-center justify-center text-[#b99be2] font-pixel text-xs">
+                        {index === 0 ? 'H' : index}
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="text-sm font-semibold text-[#f5efff]">{member.name}</span>

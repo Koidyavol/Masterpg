@@ -170,6 +170,7 @@ export interface RecruitSnapshot {
   name: string;
   rarity: RecruitRarity;
   role: RecruitRole;
+  spriteId?: 'kuroha';
   hp: number;
   maxHp: number;
   level: number;
@@ -221,6 +222,7 @@ export interface NpcCompanion {
   weaponDamage: number;
   rarity?: RecruitRarity;
   role?: RecruitRole;
+  spriteId?: 'kuroha';
   invulnTimer: number;
   dashTimer: number;
   dashCooldown: number;

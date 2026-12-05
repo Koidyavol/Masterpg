@@ -278,6 +278,9 @@ export const NPC_RONIN_SPRITE_URL =
   '/assets/aistudio/a_clean_high_resolution_sprite_sheet_on_a_transpa_c54d68ca.png';
 export const NPC_RONIN_SPRITE_LABEL = 'Hana Topi Jerami (4×4)';
 
+export const KUROHA_SPRITE_URL = '/assets/aistudio/kuroha_gacha_sheet.webp';
+export const KUROHA_SPRITE_LABEL = 'Kuroha (4×4)';
+
 function stripCellCheckerboard(
   data: Uint8ClampedArray,
   imgW: number,

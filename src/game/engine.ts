@@ -20,6 +20,8 @@ import { createTopLeftSlimes, drawSlime } from './slimes';
 import {
   createDefaultSpriteSheet,
   loadSpriteSheetFromUrl,
+  KUROHA_SPRITE_LABEL,
+  KUROHA_SPRITE_URL,
   NPC_RONIN_SPRITE_LABEL,
   NPC_RONIN_SPRITE_URL,
   USER_DEFAULT_SPRITE_LABEL,
@@ -92,6 +94,7 @@ export class RpgEngine {
   private tileset: PixelTileset;
   private spriteSheet: SpriteSheetData;
   private npcSpriteSheet: SpriteSheetData;
+  private kurohaSpriteSheet: SpriteSheetData;
   private npc: NpcCompanion;
   private recruits: NpcCompanion[] = [];
   private baseLevel = 1;
@@ -212,10 +215,12 @@ export class RpgEngine {
     this.tileset = new PixelTileset();
     this.spriteSheet = createDefaultSpriteSheet();
     this.npcSpriteSheet = createDefaultSpriteSheet();
+    this.kurohaSpriteSheet = createDefaultSpriteSheet();
     this.minimapBase = this.bakeMinimapTerrain();
     this.tileset.loadFromSheetUrl();
     this.loadUserDefaultSprite();
     this.loadNpcSprite();
+    this.loadKurohaSprite();
 
     // Seed ambient drifting fireflies/pollen across the world
     for (let i = 0; i < 95; i++) {
@@ -261,6 +266,22 @@ export class RpgEngine {
       })
       .catch(() => {
         // Fallback to procedural sprite already loaded
+      });
+  }
+
+  private loadKurohaSprite(): void {
+    loadSpriteSheetFromUrl(
+      KUROHA_SPRITE_URL,
+      KUROHA_SPRITE_LABEL,
+      '4x4',
+      false,
+      false
+    )
+      .then((sheet) => {
+        this.kurohaSpriteSheet = sheet;
+      })
+      .catch(() => {
+        // Keep the default procedural sprite if the custom asset cannot load.
       });
   }
 
@@ -1569,18 +1590,22 @@ export class RpgEngine {
 
     for (let i = 0; i < count; i++) {
       const roll = Math.random() * 100;
+      const alreadyHasKuroha = [this.npc, ...this.recruits].some((ally) => ally.spriteId === 'kuroha');
+      const isKuroha = !alreadyHasKuroha && roll < 1;
       const rarity: RecruitRarity =
         roll < 3 ? 'Legendary' : roll < 14 ? 'Epic' : roll < 42 ? 'Rare' : 'Common';
-      const role = rolePool[Math.floor(Math.random() * rolePool.length)];
-      let name = '';
-      for (let attempt = 0; attempt < 24; attempt++) {
-        const candidate = `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${surnames[Math.floor(Math.random() * surnames.length)]}`;
-        if (![this.npc, ...this.recruits].some((ally) => ally.name === candidate)) {
-          name = candidate;
-          break;
+      const role: RecruitRole = isKuroha ? 'Ronin' : rolePool[Math.floor(Math.random() * rolePool.length)];
+      let name = isKuroha ? 'Kuroha' : '';
+      if (!isKuroha) {
+        for (let attempt = 0; attempt < 24; attempt++) {
+          const candidate = `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${surnames[Math.floor(Math.random() * surnames.length)]}`;
+          if (![this.npc, ...this.recruits].some((ally) => ally.name === candidate)) {
+            name = candidate;
+            break;
+          }
         }
+        if (!name) name = `Petarung ${this.recruitCounter + 1}`;
       }
-      if (!name) name = `Petarung ${this.recruitCounter + 1}`;
 
       const stats: Record<RecruitRarity, { hp: number; damage: number; weaponLevel: number }> = {
         Common: { hp: 5, damage: 1, weaponLevel: 1 },
@@ -1608,6 +1633,7 @@ export class RpgEngine {
       ally.weaponName = role === 'Pemburu' ? 'Keris Pemburu' : role === 'Penjaga' ? 'Pedang Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
       ally.rarity = rarity;
       ally.role = role;
+      ally.spriteId = isKuroha ? 'kuroha' : undefined;
       ally.behaviorMode = 'autonomous';
       ally.brainState = 'explore';
       ally.currentGoalLabel = 'Jelajah Eldoria';
@@ -1623,6 +1649,7 @@ export class RpgEngine {
         name,
         rarity,
         role,
+        spriteId: ally.spriteId,
         hp: ally.hp,
         maxHp: ally.maxHp,
         level: ally.level,
@@ -2390,7 +2417,7 @@ export class RpgEngine {
   }
 
   private drawNpc(ctx: CanvasRenderingContext2D, npc: NpcCompanion): void {
-    const sheet = this.npcSpriteSheet;
+    const sheet = npc.spriteId === 'kuroha' ? this.kurohaSpriteSheet : this.npcSpriteSheet;
     const nx = npc.x;
     const ny = npc.y;
 
@@ -2720,6 +2747,7 @@ export class RpgEngine {
         name: ally.name,
         rarity: ally.rarity ?? 'Common',
         role: ally.role ?? 'Ksatria',
+        spriteId: ally.spriteId,
         hp: ally.hp,
         maxHp: ally.maxHp,
         level: ally.level,
