@@ -547,8 +547,8 @@ export class RpgEngine {
       return;
     }
 
-    this.updatePlayerAttack(dt);
     this.updatePlayerMovement(dt);
+    this.updatePlayerAttack(dt);
     this.updateAutonomousNpcStep(dt);
     this.shareNpcLootIfClose();
     this.updateSlimes(dt);
@@ -1486,7 +1486,7 @@ export class RpgEngine {
   public recruitGacha(count: 1 | 5): RecruitSnapshot[] {
     const occupied = 1 + this.recruits.length;
     if (occupied + count > this.maxCompanions) return [];
-    const cost = count === 5 ? 350 : 80;
+    const cost = count === 5 ? 225 : 50;
     if (this.gold < cost) return [];
 
     this.gold -= cost;
@@ -1533,7 +1533,7 @@ export class RpgEngine {
       ally.maxHp = ally.hp;
       ally.weaponDamage = base.damage + damageBonus;
       ally.weaponLevel = base.weaponLevel;
-      ally.weaponName = role === 'Pemburu' ? 'Busur Pemburu' : role === 'Penjaga' ? 'Perisai Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
+      ally.weaponName = role === 'Pemburu' ? 'Keris Pemburu' : role === 'Penjaga' ? 'Pedang Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
       ally.rarity = rarity;
       ally.role = role;
       ally.behaviorMode = 'companion';
