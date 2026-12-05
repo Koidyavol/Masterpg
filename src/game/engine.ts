@@ -1711,7 +1711,6 @@ export class RpgEngine {
       const dxToPlayer = this.player.x - slime.x;
       const dyToPlayer = this.player.y - slime.y;
       const distToPlayer = Math.hypot(dxToPlayer, dyToPlayer);
-      let targetAlly: NpcCompanion | null = null;
       let dxTarget = dxToPlayer;
       let dyTarget = dyToPlayer;
       let distTarget = distToPlayer;
@@ -1721,7 +1720,6 @@ export class RpgEngine {
         const dy = ally.y - slime.y;
         const dist = Math.hypot(dx, dy);
         if (dist < distTarget && dist < 95) {
-          targetAlly = ally;
           dxTarget = dx;
           dyTarget = dy;
           distTarget = dist;
@@ -2234,6 +2232,14 @@ export class RpgEngine {
         npc.rarity === 'Rare' ? '#38bdf8' : '#94a3b8';
       ctx.fillStyle = rarityColor;
       ctx.fillRect(Math.round(nx - 2), Math.round(ny - 29), 4, 2);
+      ctx.font = '5px monospace';
+      ctx.textAlign = 'center';
+      const shortName = npc.name.split(' ')[0];
+      const labelWidth = Math.max(10, ctx.measureText(shortName).width + 4);
+      ctx.fillStyle = 'rgba(7, 12, 9, 0.82)';
+      ctx.fillRect(Math.round(nx - labelWidth / 2), Math.round(ny - 37), labelWidth, 6);
+      ctx.fillStyle = rarityColor;
+      ctx.fillText(shortName, Math.round(nx), Math.round(ny - 32));
     }
 
     if (!blinkHidden) {
