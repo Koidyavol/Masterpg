@@ -274,11 +274,107 @@ export const USER_DEFAULT_SPRITE_URL =
   '/assets/aistudio/file_00000000f4d48211adc99cc0807fc27a_4c089ae4.png';
 export const USER_DEFAULT_SPRITE_LABEL = 'Ronin Ungu (4×4)';
 
+export const NPC_RONIN_SPRITE_URL =
+  '/assets/aistudio/a_clean_high_resolution_sprite_sheet_on_a_transpa_c54d68ca.png';
+export const NPC_RONIN_SPRITE_LABEL = 'Hana Topi Jerami (4×4)';
+
+function stripCellCheckerboard(
+  data: Uint8ClampedArray,
+  imgW: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): void {
+  const cw = x1 - x0;
+  const ch = y1 - y0;
+  if (cw <= 0 || ch <= 0) return;
+
+  const visited = new Uint8Array(cw * ch);
+  const queue = new Int32Array(cw * ch);
+  let head = 0;
+  let tail = 0;
+
+  const isBgPixel = (gx: number, gy: number): boolean => {
+    const o = (gy * imgW + gx) * 4;
+    const a = data[o + 3];
+    if (a < 20) return true;
+    const r = data[o];
+    const g = data[o + 1];
+    const b = data[o + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    // Baked light-gray/white checkerboard squares are bright & near-achromatic
+    return minC >= 206 && maxC - minC <= 20;
+  };
+
+  const tryPush = (lx: number, ly: number) => {
+    if (lx < 0 || ly < 0 || lx >= cw || ly >= ch) return;
+    const li = ly * cw + lx;
+    if (visited[li]) return;
+    if (!isBgPixel(x0 + lx, y0 + ly)) return;
+    visited[li] = 1;
+    queue[tail++] = li;
+  };
+
+  // Seed flood-fill from all 4 borders of the cell
+  for (let lx = 0; lx < cw; lx++) {
+    tryPush(lx, 0);
+    tryPush(lx, ch - 1);
+  }
+  for (let ly = 0; ly < ch; ly++) {
+    tryPush(0, ly);
+    tryPush(cw - 1, ly);
+  }
+
+  while (head < tail) {
+    const li = queue[head++];
+    const lx = li % cw;
+    const ly = (li - lx) / cw;
+    const gx = x0 + lx;
+    const gy = y0 + ly;
+    data[(gy * imgW + gx) * 4 + 3] = 0;
+
+    tryPush(lx - 1, ly);
+    tryPush(lx + 1, ly);
+    tryPush(lx, ly - 1);
+    tryPush(lx, ly + 1);
+  }
+
+  // Clean 1px anti-aliased light halo next to removed background pixels
+  for (let ly = 1; ly < ch - 1; ly++) {
+    for (let lx = 1; lx < cw - 1; lx++) {
+      const li = ly * cw + lx;
+      if (visited[li]) continue;
+      if (
+        !visited[li - 1] &&
+        !visited[li + 1] &&
+        !visited[li - cw] &&
+        !visited[li + cw]
+      ) {
+        continue;
+      }
+      const gx = x0 + lx;
+      const gy = y0 + ly;
+      const o = (gy * imgW + gx) * 4;
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      if (minC >= 182 && maxC - minC <= 24) {
+        data[o + 3] = 0;
+      }
+    }
+  }
+}
+
 function normalizeSpriteSheetGrid(
   img: HTMLImageElement,
   layout: '4x4' | '4x3_rpgmaker',
   isCustom: boolean,
-  label: string
+  label: string,
+  stripCheckerboardBg = false
 ): SpriteSheetData {
   const rows = 4;
   const cols = layout === '4x3_rpgmaker' ? 3 : 4;
@@ -294,7 +390,21 @@ function normalizeSpriteSheetGrid(
   srcCanvas.height = img.height;
   const srcCtx = srcCanvas.getContext('2d')!;
   srcCtx.drawImage(img, 0, 0);
-  const imgData = srcCtx.getImageData(0, 0, img.width, img.height).data;
+  const imageDataObj = srcCtx.getImageData(0, 0, img.width, img.height);
+  const imgData = imageDataObj.data;
+
+  if (stripCheckerboardBg) {
+    for (let r = 0; r < rows; r++) {
+      const y0 = Math.floor((r * img.height) / rows);
+      const y1 = Math.floor(((r + 1) * img.height) / rows);
+      for (let c = 0; c < cols; c++) {
+        const x0 = Math.floor((c * img.width) / cols);
+        const x1 = Math.floor(((c + 1) * img.width) / cols);
+        stripCellCheckerboard(imgData, img.width, x0, y0, x1, y1);
+      }
+    }
+    srcCtx.putImageData(imageDataObj, 0, 0);
+  }
 
   interface CellBox {
     sx: number;
@@ -409,12 +519,13 @@ export function loadSpriteSheetFromUrl(
   url: string,
   label = USER_DEFAULT_SPRITE_LABEL,
   layout: '4x4' | '4x3_rpgmaker' = '4x4',
-  isCustom = false
+  isCustom = false,
+  stripCheckerboardBg = false
 ): Promise<SpriteSheetData> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      resolve(normalizeSpriteSheetGrid(img, layout, isCustom, label));
+      resolve(normalizeSpriteSheetGrid(img, layout, isCustom, label, stripCheckerboardBg));
     };
     img.onerror = () => reject(new Error('Gagal memuat gambar sprite sheet.'));
     img.src = url;

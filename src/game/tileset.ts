@@ -1,206 +1,36 @@
+import { BuildingSpriteAtlas } from './buildingSprites';
+import { GRID_SPAN, loadHarmonizedTerrain } from './terrainAtlas';
 import { PropType, TileType, WorldProp } from './types';
 import { TILE_SIZE } from './worldMap';
 
-export const USER_TILESET_URL =
-  '/assets/aistudio/file_0000000026ac8211a48cd2570a2980ed_42bfda29.png';
-
-/** Baked offscreen tile resolution for sharp custom pixel-art tiles */
-const BAKED_TILE_PX = 64;
-
-/** Exact interior crop rects for the 5x4 tileset image (1536x1024), excluding divider borders */
-const COLS = [
-  { x: 6, w: 294 },
-  { x: 316, w: 293 },
-  { x: 624, w: 290 },
-  { x: 928, w: 293 },
-  { x: 1238, w: 292 },
-];
-const ROWS = [
-  { y: 6, h: 242 },
-  { y: 266, h: 236 },
-  { y: 518, h: 238 },
-  { y: 775, h: 241 },
-];
-
 /**
- * Crisp 8-bit procedural pixel-art tile cache + prop renderer.
- * Starts with procedural 16x16 tiles immediately and upgrades seamlessly to the user's 64x64 tileset sheet.
+ * Crisp pixel-art tile cache + prop renderer.
+ * Starts with procedural 16x16 tiles immediately and upgrades seamlessly to the cohesive 64x64 RPG terrain atlas.
  */
 export class PixelTileset {
   private tileCache = new Map<string, HTMLCanvasElement>();
+  private buildingAtlas = new BuildingSpriteAtlas();
+  private castleWallSprite: HTMLCanvasElement | null = null;
+  private hiResReady = false;
 
   constructor() {
     this.prebakeAllTiles();
+    this.buildingAtlas.loadAll();
   }
 
-  public loadFromSheetUrl(url: string = USER_TILESET_URL, onLoaded?: () => void): void {
-    const img = new Image();
-    img.onload = () => {
-      this.bakeFromExternalSheet(img);
-      onLoaded?.();
-    };
-    img.src = url;
+  public isHiResReady(): boolean {
+    return this.hiResReady;
   }
 
-  private bakeFromExternalSheet(img: HTMLImageElement): void {
-    const makeCanvas = (): [HTMLCanvasElement, CanvasRenderingContext2D] => {
-      const c = document.createElement('canvas');
-      c.width = BAKED_TILE_PX;
-      c.height = BAKED_TILE_PX;
-      const ctx = c.getContext('2d')!;
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      return [c, ctx];
-    };
-
-    const bakeCell = (
-      col: number,
-      row: number,
-      flipX = false,
-      flipY = false
-    ): HTMLCanvasElement => {
-      const [c, ctx] = makeCanvas();
-      const { x, w } = COLS[col];
-      const { y, h } = ROWS[row];
-      ctx.save();
-      ctx.translate(flipX ? BAKED_TILE_PX : 0, flipY ? BAKED_TILE_PX : 0);
-      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
-      ctx.drawImage(img, x, y, w, h, 0, 0, BAKED_TILE_PX, BAKED_TILE_PX);
-      ctx.restore();
-      return c;
-    };
-
-    const bakeCrop = (
-      sx: number,
-      sy: number,
-      sw: number,
-      sh: number,
-      rotate90 = false
-    ): HTMLCanvasElement => {
-      const [c, ctx] = makeCanvas();
-      ctx.save();
-      if (rotate90) {
-        ctx.translate(BAKED_TILE_PX, 0);
-        ctx.rotate(Math.PI / 2);
+  public loadFromSheetUrl(onLoaded?: () => void): void {
+    loadHarmonizedTerrain((harmonizedCache, wallSprite) => {
+      for (const [k, v] of harmonizedCache.entries()) {
+        this.tileCache.set(k, v);
       }
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, BAKED_TILE_PX, BAKED_TILE_PX);
-      ctx.restore();
-      return c;
-    };
-
-    // Row 0: Grass, Meadow, Tall Grass, Forest Floor (with flip variations so large zones look natural)
-    for (let v = 0; v < 4; v++) {
-      const fx = v === 1 || v === 3;
-      const fy = v === 2 || v === 3;
-      this.tileCache.set(`${TileType.GRASS}_${v}`, bakeCell(0, 0, fx, fy));
-      this.tileCache.set(`${TileType.MEADOW}_${v}`, bakeCell(1, 0, fx, fy));
-      this.tileCache.set(`${TileType.TALL_GRASS}_${v}`, bakeCell(2, 0, fx, false));
-      this.tileCache.set(`${TileType.FOREST_FLOOR}_${v}`, bakeCell(3, 0, fx, fy));
-    }
-
-    // Row 1: Dirt Path, Cobblestone, Sand, Shallow Water (2 frames)
-    for (let v = 0; v < 4; v++) {
-      const fx = v === 1 || v === 3;
-      const fy = v === 2 || v === 3;
-      this.tileCache.set(`${TileType.DIRT_PATH}_${v}`, bakeCell(0, 1, fx, fy));
-      this.tileCache.set(`${TileType.COBBLESTONE}_${v}`, bakeCell(1, 1, fx, fy));
-      // Pure golden sand cropped from the upper-left beach region of (2, 1)
-      this.tileCache.set(`${TileType.SAND}_${v}`, bakeCrop(628, 268, 132, 126));
-    }
-    this.tileCache.set(`${TileType.WATER}_0`, bakeCell(3, 1));
-    this.tileCache.set(`${TileType.WATER}_1`, bakeCell(4, 1));
-
-    // Row 2: Deep Water (2 frames), Wood Bridge, Stone Ruin, Cliff Rock
-    this.tileCache.set(`${TileType.DEEP_WATER}_0`, bakeCell(0, 2));
-    this.tileCache.set(`${TileType.DEEP_WATER}_1`, bakeCell(1, 2));
-
-    // Wood Bridge: variant 0 = left rail, 1 = middle planks, 2 = right rail, 3 = full single-tile bridge
-    {
-      const { x, w } = COLS[2];
-      const { y, h } = ROWS[2];
-      // Left edge (crop left rail + planks, extend planks to right)
-      const [cL, ctxL] = makeCanvas();
-      ctxL.drawImage(img, x, y, 160, h, 0, 0, 36, BAKED_TILE_PX);
-      ctxL.drawImage(img, x + 90, y, 110, h, 36, 0, 28, BAKED_TILE_PX);
-      this.tileCache.set(`${TileType.WOOD_BRIDGE}_0`, cL);
-
-      // Middle planks only (seamless wood planks across whole tile)
-      this.tileCache.set(`${TileType.WOOD_BRIDGE}_1`, bakeCrop(x + 76, y, 138, h));
-
-      // Right edge (planks on left + right rail)
-      const [cR, ctxR] = makeCanvas();
-      ctxR.drawImage(img, x + 90, y, 110, h, 0, 0, 28, BAKED_TILE_PX);
-      ctxR.drawImage(img, x + w - 160, y, 160, h, 28, 0, 36, BAKED_TILE_PX);
-      this.tileCache.set(`${TileType.WOOD_BRIDGE}_2`, cR);
-
-      this.tileCache.set(`${TileType.WOOD_BRIDGE}_3`, bakeCell(2, 2));
-    }
-
-    for (let v = 0; v < 4; v++) {
-      const fx = v === 1 || v === 3;
-      const fy = v === 2 || v === 3;
-      this.tileCache.set(`${TileType.STONE_RUIN}_${v}`, bakeCell(3, 2, fx, fy));
-      this.tileCache.set(`${TileType.CLIFF_ROCK}_${v}`, bakeCell(4, 2, fx, false));
-    }
-
-    // Row 3: Royal Paving (variant 3 = Compass Medallion, variants 0..2 = clean white marble slab)
-    {
-      const { x, w } = COLS[0];
-      const { y, h } = ROWS[3];
-      // Clean marble slab assembled from the outer marble frame of (0,3) without duplicating compass everywhere
-      const [cMarble, ctxM] = makeCanvas();
-      ctxM.drawImage(img, x, y, 64, 64, 0, 0, 32, 32);
-      ctxM.drawImage(img, x + w - 64, y, 64, 64, 32, 0, 32, 32);
-      ctxM.drawImage(img, x, y + h - 64, 64, 64, 0, 32, 32, 32);
-      ctxM.drawImage(img, x + w - 64, y + h - 64, 64, 64, 32, 32, 32, 32);
-      // Subtle center marble seam
-      ctxM.strokeStyle = 'rgba(130, 128, 135, 0.35)';
-      ctxM.lineWidth = 2;
-      ctxM.beginPath();
-      ctxM.moveTo(32, 4);
-      ctxM.lineTo(32, 60);
-      ctxM.moveTo(4, 32);
-      ctxM.lineTo(60, 32);
-      ctxM.stroke();
-
-      this.tileCache.set(`${TileType.ROYAL_PAVING}_0`, cMarble);
-      this.tileCache.set(`${TileType.ROYAL_PAVING}_1`, cMarble);
-      this.tileCache.set(`${TileType.ROYAL_PAVING}_2`, cMarble);
-      this.tileCache.set(`${TileType.ROYAL_PAVING}_3`, bakeCell(0, 3));
-    }
-
-    // Royal Carpet (1, 3): keep gold borders & crimson fleur-de-lis crest
-    for (let v = 0; v < 4; v++) {
-      this.tileCache.set(`${TileType.ROYAL_CARPET}_${v}`, bakeCell(1, 3));
-    }
-
-    // Stone Bridge spanning (2..3, 3): rotated masonry road for North-South crossing + upright royal banners on sides
-    {
-      // Pure stone road masonry from center of bridge (x=760..1080, y=832..958) rotated 90deg
-      const roadMiddle = bakeCrop(760, 832, 300, 126, true);
-      this.tileCache.set(`${TileType.STONE_BRIDGE}_1`, roadMiddle);
-      this.tileCache.set(`${TileType.STONE_BRIDGE}_3`, roadMiddle);
-
-      // Left edge with stone curb & royal blue banner
-      const [cSL, ctxSL] = makeCanvas();
-      ctxSL.drawImage(roadMiddle, 0, 0);
-      ctxSL.fillStyle = '#6f6c78';
-      ctxSL.fillRect(0, 0, 8, BAKED_TILE_PX);
-      ctxSL.fillStyle = '#c4c0cc';
-      ctxSL.fillRect(4, 0, 4, BAKED_TILE_PX);
-      ctxSL.drawImage(img, 641, 839, 55, 108, 2, 10, 22, 44);
-      this.tileCache.set(`${TileType.STONE_BRIDGE}_0`, cSL);
-
-      // Right edge with stone curb & royal blue banner
-      const [cSR, ctxSR] = makeCanvas();
-      ctxSR.drawImage(roadMiddle, 0, 0);
-      ctxSR.fillStyle = '#6f6c78';
-      ctxSR.fillRect(BAKED_TILE_PX - 8, 0, 8, BAKED_TILE_PX);
-      ctxSR.fillStyle = '#c4c0cc';
-      ctxSR.fillRect(BAKED_TILE_PX - 8, 0, 4, BAKED_TILE_PX);
-      ctxSR.drawImage(img, 1136, 839, 55, 108, BAKED_TILE_PX - 24, 10, 22, 44);
-      this.tileCache.set(`${TileType.STONE_BRIDGE}_2`, cSR);
-    }
+      this.castleWallSprite = wallSprite;
+      this.hiResReady = true;
+      onLoaded?.();
+    });
   }
 
   private createTileCanvas(): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -441,32 +271,108 @@ export class PixelTileset {
     return canvas;
   }
 
-  public getTile(type: TileType, variant: number, animTick: number): HTMLCanvasElement {
+  public getTile(
+    type: TileType,
+    variant: number,
+    animTick: number,
+    tx = 0,
+    ty = 0
+  ): HTMLCanvasElement {
+    const gx = ((tx % GRID_SPAN) + GRID_SPAN) % GRID_SPAN;
+    const gy = ((ty % GRID_SPAN) + GRID_SPAN) % GRID_SPAN;
+
     if (type === TileType.WATER || type === TileType.DEEP_WATER) {
-      const frame = Math.floor(animTick * 1.6) % 2;
-      return this.tileCache.get(`${type}_${frame}`)!;
+      const frame = Math.floor(animTick * 1.4) % 2;
+      return (
+        this.tileCache.get(`${type}_f${frame}_${gx}_${gy}`) ??
+        this.tileCache.get(`${type}_${frame}`)!
+      );
     }
-    return this.tileCache.get(`${type}_${variant % 4}`)!;
+
+    if (type === TileType.ROYAL_PAVING && variant === 3) {
+      return this.tileCache.get(`${type}_3`)!;
+    }
+
+    if (type === TileType.WOOD_BRIDGE) {
+      return this.tileCache.get(`${type}_${variant % 4}`)!;
+    }
+
+    if (type === TileType.ROYAL_CARPET || type === TileType.STONE_BRIDGE) {
+      return (
+        this.tileCache.get(`${type}_${variant}`) ??
+        this.tileCache.get(`${type}_${variant & 3}`) ??
+        this.tileCache.get(`${type}_${variant % 4}`)!
+      );
+    }
+
+    return (
+      this.tileCache.get(`${type}_g_${gx}_${gy}`) ??
+      this.tileCache.get(`${type}_${variant % 4}`)!
+    );
+  }
+
+  private drawHighResBuilding(
+    ctx: CanvasRenderingContext2D,
+    sprite: HTMLCanvasElement,
+    x: number,
+    y: number,
+    drawW: number,
+    shadowW: number,
+    shadowH: number,
+    flipX = false
+  ): void {
+    const drawH = Math.round(drawW * (sprite.height / sprite.width));
+
+    // Soft grounded shadow beneath the building or prop footprint
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 18, 12, 0.30)';
+    ctx.beginPath();
+    ctx.ellipse(x, y - 1, shadowW * 0.5, shadowH * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    if (flipX) {
+      ctx.translate(x, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(sprite, Math.round(-drawW * 0.5), Math.round(y - drawH + 2), drawW, drawH);
+    } else {
+      ctx.drawImage(
+        sprite,
+        Math.round(x - drawW * 0.5),
+        Math.round(y - drawH + 2),
+        drawW,
+        drawH
+      );
+    }
+    ctx.restore();
+    ctx.imageSmoothingEnabled = false;
   }
 
   /**
-   * Renders Y-sorted 8-bit props anchored at bottom-center (prop.x, prop.y).
+   * Renders Y-sorted props anchored at bottom-center (prop.x, prop.y).
    */
   public drawProp(ctx: CanvasRenderingContext2D, prop: WorldProp, time: number): void {
     const x = Math.round(prop.x);
     const y = Math.round(prop.y);
+    const flip = ((prop.variant ?? 0) % 2) === 1;
 
     switch (prop.type) {
       case PropType.PINE_TREE: {
-        // Ground shadow
+        const sprite = this.buildingAtlas.getSprite(PropType.PINE_TREE);
+        if (sprite) {
+          const sway = Math.sin(time * 1.4 + x * 0.1) * 0.3;
+          const sizeOffset = ((prop.variant ?? 0) % 3) - 1;
+          this.drawHighResBuilding(ctx, sprite, x + sway, y, 36 + sizeOffset * 2, 24, 7, flip);
+          break;
+        }
+        // Fallback while sprite finishes decoding
         ctx.fillStyle = 'rgba(12, 20, 14, 0.32)';
         ctx.fillRect(x - 10, y - 4, 20, 5);
-        // Trunk
         ctx.fillStyle = '#5c3c22';
         ctx.fillRect(x - 3, y - 10, 6, 10);
         ctx.fillStyle = '#402815';
         ctx.fillRect(x + 1, y - 10, 2, 10);
-        // Layered pine tiers
         const tiers = [
           { w: 26, h: 10, oy: 18, c1: '#1d4f2b', c2: '#2d6e3a', c3: '#3f8a48' },
           { w: 20, h: 10, oy: 26, c1: '#215930', c2: '#337a40', c3: '#47994e' },
@@ -486,14 +392,18 @@ export class PixelTileset {
       }
 
       case PropType.OAK_TREE: {
+        const sprite = this.buildingAtlas.getSprite(PropType.OAK_TREE);
+        if (sprite) {
+          const sizeOffset = ((prop.variant ?? 0) % 3) - 1;
+          this.drawHighResBuilding(ctx, sprite, x, y, 38 + sizeOffset * 2, 26, 7, flip);
+          break;
+        }
         ctx.fillStyle = 'rgba(12, 20, 14, 0.32)';
         ctx.fillRect(x - 12, y - 4, 24, 5);
-        // Trunk
         ctx.fillStyle = '#6b4426';
         ctx.fillRect(x - 4, y - 12, 8, 12);
         ctx.fillStyle = '#4a2e18';
         ctx.fillRect(x + 1, y - 12, 3, 12);
-        // Canopy
         ctx.fillStyle = '#255c2e';
         ctx.fillRect(x - 14, y - 28, 28, 17);
         ctx.fillRect(x - 10, y - 34, 20, 22);
@@ -507,7 +417,12 @@ export class PixelTileset {
       }
 
       case PropType.COTTAGE: {
-        // Shadow
+        const sprite = this.buildingAtlas.getSprite(PropType.COTTAGE);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 54, 46, 10);
+          break;
+        }
+        // Fallback while sprite finishes decoding
         ctx.fillStyle = 'rgba(12, 18, 14, 0.35)';
         ctx.fillRect(x - 24, y - 3, 48, 5);
         // Walls
@@ -635,12 +550,26 @@ export class PixelTileset {
       case PropType.RUNE_OBELISK: {
         const pulse = 0.5 + 0.5 * Math.sin(time * 3.5);
         const glowColor = prop.activated
-          ? `rgba(52, 211, 153, ${0.18 + pulse * 0.16})`
-          : `rgba(56, 189, 248, ${0.12 + pulse * 0.1})`;
+          ? `rgba(52, 211, 153, ${0.22 + pulse * 0.16})`
+          : `rgba(56, 189, 248, ${0.14 + pulse * 0.11})`;
         ctx.fillStyle = glowColor;
         ctx.beginPath();
         ctx.arc(x, y - 14, 20, 0, Math.PI * 2);
         ctx.fill();
+
+        const sprite = this.buildingAtlas.getSprite(PropType.RUNE_OBELISK);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 22, 18, 6);
+          if (prop.activated) {
+            ctx.save();
+            ctx.fillStyle = `rgba(52, 211, 153, ${0.32 + pulse * 0.24})`;
+            ctx.beginPath();
+            ctx.ellipse(x - 1, y - 15, 3, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          break;
+        }
 
         ctx.fillStyle = '#4f5659';
         ctx.fillRect(x - 7, y - 6, 14, 6);
@@ -648,7 +577,6 @@ export class PixelTileset {
         ctx.fillRect(x - 5, y - 24, 10, 19);
         ctx.fillStyle = '#879194';
         ctx.fillRect(x - 4, y - 27, 8, 4);
-        // Rune sigil
         ctx.fillStyle = prop.activated ? '#34d399' : '#38bdf8';
         ctx.fillRect(x - 2, y - 20, 4, 2);
         ctx.fillRect(x - 1, y - 18, 2, 6);
@@ -657,6 +585,11 @@ export class PixelTileset {
       }
 
       case PropType.RUIN_PILLAR: {
+        const sprite = this.buildingAtlas.getSprite(PropType.RUIN_PILLAR);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 20, 17, 5, flip);
+          break;
+        }
         ctx.fillStyle = 'rgba(12, 18, 14, 0.28)';
         ctx.fillRect(x - 7, y - 2, 14, 3);
         ctx.fillStyle = '#6b706c';
@@ -666,13 +599,17 @@ export class PixelTileset {
         ctx.fillStyle = '#4e524e';
         ctx.fillRect(x - 7, y - 4, 14, 4);
         ctx.fillRect(x - 7, y - 24, 14, 3);
-        // Moss accent
         ctx.fillStyle = '#4d7c4f';
         ctx.fillRect(x - 4, y - 16, 3, 4);
         break;
       }
 
       case PropType.BOULDER: {
+        const sprite = this.buildingAtlas.getSprite(PropType.BOULDER);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 18, 16, 5, flip);
+          break;
+        }
         ctx.fillStyle = 'rgba(12, 18, 14, 0.25)';
         ctx.fillRect(x - 7, y - 2, 14, 3);
         ctx.fillStyle = '#676c73';
@@ -685,19 +622,28 @@ export class PixelTileset {
       }
 
       case PropType.WOOD_CRATE: {
-        ctx.fillStyle = 'rgba(12, 18, 14, 0.25)';
-        ctx.fillRect(x - 7, y - 2, 14, 3);
-        ctx.fillStyle = '#85552d';
-        ctx.fillRect(x - 6, y - 12, 12, 12);
-        ctx.fillStyle = '#a8703e';
-        ctx.fillRect(x - 5, y - 11, 10, 10);
+        ctx.fillStyle = 'rgba(12, 18, 14, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(x, y - 1, 7, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#2d1a0d';
+        ctx.fillRect(x - 7, y - 13, 14, 13);
+        ctx.fillStyle = '#8a5830';
+        ctx.fillRect(x - 6, y - 12, 12, 11);
+        ctx.fillStyle = '#ad7543';
+        ctx.fillRect(x - 5, y - 11, 10, 4);
         ctx.fillStyle = '#5c391c';
         ctx.fillRect(x - 6, y - 7, 12, 2);
-        ctx.fillRect(x - 1, y - 12, 2, 12);
+        ctx.fillRect(x - 1, y - 12, 2, 11);
         break;
       }
 
       case PropType.FLOWER_BUSH: {
+        const sprite = this.buildingAtlas.getSprite(PropType.FLOWER_BUSH);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 16, 13, 4, flip);
+          break;
+        }
         ctx.fillStyle = '#2d6330';
         ctx.fillRect(x - 6, y - 7, 12, 7);
         ctx.fillStyle = '#428a42';
@@ -727,7 +673,18 @@ export class PixelTileset {
       }
 
       case PropType.CASTLE_WALL: {
-        // Shadow
+        if (this.castleWallSprite) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(12, 16, 18, 0.32)';
+          ctx.fillRect(x - 8, y - 2, 16, 4);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(this.castleWallSprite, x - 8, y - 26, 16, 26);
+          ctx.restore();
+          ctx.imageSmoothingEnabled = false;
+          break;
+        }
+        // Fallback while tileset loads
         ctx.fillStyle = 'rgba(12, 16, 18, 0.34)';
         ctx.fillRect(x - 8, y - 2, 16, 4);
         // Stone wall body (16px wide, 24px tall)
@@ -751,6 +708,11 @@ export class PixelTileset {
       }
 
       case PropType.CASTLE_TOWER: {
+        const sprite = this.buildingAtlas.getSprite(PropType.CASTLE_TOWER);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 30, 26, 8);
+          break;
+        }
         const wave = Math.sin(time * 5 + x) > 0 ? 1 : 0;
         // Ground shadow
         ctx.fillStyle = 'rgba(12, 16, 18, 0.38)';
@@ -791,6 +753,11 @@ export class PixelTileset {
       }
 
       case PropType.CASTLE_KEEP: {
+        const sprite = this.buildingAtlas.getSprite(PropType.CASTLE_KEEP);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 108, 94, 18);
+          break;
+        }
         const wave = Math.sin(time * 4.5) > 0 ? 1 : 0;
         // Grand shadow
         ctx.fillStyle = 'rgba(10, 14, 16, 0.42)';
@@ -994,6 +961,153 @@ export class PixelTileset {
         }
         ctx.fillStyle = '#1f1610';
         ctx.fillRect(x - 16, y - 26, 32, 1);
+        break;
+      }
+
+      case PropType.HOSPITAL: {
+        const sprite = this.buildingAtlas.getSprite(PropType.HOSPITAL);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 56, 48, 10);
+          break;
+        }
+        // Fallback while sprite finishes decoding
+        ctx.fillStyle = 'rgba(12, 18, 14, 0.34)';
+        ctx.fillRect(x - 22, y - 3, 44, 5);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x - 20, y - 24, 40, 24);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(x - 19, y - 23, 38, 18);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(x - 20, y - 5, 40, 5);
+        ctx.fillStyle = '#0f766e';
+        ctx.fillRect(x - 5, y - 13, 10, 13);
+        ctx.fillStyle = '#14b8a6';
+        ctx.fillRect(x - 4, y - 12, 8, 11);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(x + 2, y - 7, 1, 2);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x - 16, y - 17, 7, 7);
+        ctx.fillRect(x + 9, y - 17, 7, 7);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillRect(x - 15, y - 16, 5, 5);
+        ctx.fillRect(x + 10, y - 16, 5, 5);
+        ctx.fillStyle = '#115e59';
+        ctx.fillRect(x - 23, y - 33, 46, 10);
+        ctx.fillStyle = '#0d9488';
+        ctx.fillRect(x - 20, y - 39, 40, 7);
+        ctx.fillStyle = '#2dd4bf';
+        ctx.fillRect(x - 15, y - 43, 30, 5);
+        ctx.fillStyle = '#0f3d39';
+        ctx.fillRect(x - 23, y - 24, 46, 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x - 6, y - 36, 12, 11);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 5, y - 35, 10, 9);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(x - 1, y - 34, 2, 7);
+        ctx.fillRect(x - 4, y - 31, 8, 2);
+        break;
+      }
+
+      case PropType.BLACKSMITH: {
+        const sprite = this.buildingAtlas.getSprite(PropType.BLACKSMITH);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 58, 50, 10);
+          break;
+        }
+        const pulse = Math.floor(time * 8) % 3;
+        // Fallback while sprite finishes decoding
+        ctx.fillStyle = 'rgba(12, 18, 14, 0.36)';
+        ctx.fillRect(x - 22, y - 3, 44, 5);
+        ctx.fillStyle = '#57534e';
+        ctx.fillRect(x - 20, y - 24, 40, 24);
+        ctx.fillStyle = '#78716c';
+        ctx.fillRect(x - 19, y - 23, 38, 18);
+        ctx.fillStyle = '#44403c';
+        ctx.fillRect(x - 20, y - 5, 40, 5);
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(x - 20, y - 24, 3, 24);
+        ctx.fillRect(x + 17, y - 24, 3, 24);
+        ctx.fillStyle = '#292524';
+        ctx.fillRect(x - 5, y - 14, 10, 14);
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(x - 3, y - 11, 6, 6);
+        ctx.fillStyle = pulse === 0 ? '#fde047' : '#fb923c';
+        ctx.fillRect(x - 2, y - 10, 4, 4);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x - 23, y - 33, 46, 10);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x - 20, y - 39, 40, 7);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x - 15, y - 43, 30, 5);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x - 23, y - 24, 46, 2);
+        ctx.fillStyle = '#44403c';
+        ctx.fillRect(x + 10, y - 48, 7, 13);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(x + 12, y - 49 - (pulse % 2), 3, 2);
+        ctx.fillStyle = '#1c1917';
+        ctx.fillRect(x - 6, y - 34, 12, 9);
+        ctx.fillStyle = '#d6d3d1';
+        ctx.fillRect(x - 1, y - 33, 2, 5);
+        ctx.fillStyle = '#d4a74a';
+        ctx.fillRect(x - 3, y - 29, 6, 1);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x - 16, y - 6, 8, 2);
+        ctx.fillRect(x - 14, y - 4, 4, 4);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x - 16, y - 7, 7, 1);
+        break;
+      }
+
+      case PropType.ITEM_SHOP: {
+        const sprite = this.buildingAtlas.getSprite(PropType.ITEM_SHOP);
+        if (sprite) {
+          this.drawHighResBuilding(ctx, sprite, x, y, 56, 48, 10);
+          break;
+        }
+        // Fallback while sprite finishes decoding
+        ctx.fillStyle = 'rgba(12, 18, 14, 0.34)';
+        ctx.fillRect(x - 22, y - 3, 44, 5);
+        ctx.fillStyle = '#7c4e2a';
+        ctx.fillRect(x - 20, y - 24, 40, 24);
+        ctx.fillStyle = '#a46b3e';
+        ctx.fillRect(x - 19, y - 23, 38, 18);
+        ctx.fillStyle = '#5c381c';
+        ctx.fillRect(x - 20, y - 5, 40, 5);
+        ctx.fillStyle = '#452712';
+        ctx.fillRect(x - 4, y - 13, 9, 13);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(x + 2, y - 7, 1, 2);
+        ctx.fillStyle = '#5c381c';
+        ctx.fillRect(x - 17, y - 11, 10, 3);
+        ctx.fillRect(x + 8, y - 11, 10, 3);
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(x - 15, y - 14, 3, 3);
+        ctx.fillStyle = '#f87171';
+        ctx.fillRect(x - 10, y - 14, 3, 3);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x + 10, y - 14, 3, 3);
+        ctx.fillStyle = '#60a5fa';
+        ctx.fillRect(x + 14, y - 14, 3, 3);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x - 23, y - 33, 46, 10);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x - 20, y - 39, 40, 7);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(x - 15, y - 43, 30, 5);
+        for (let sx = -20; sx < 20; sx += 4) {
+          ctx.fillStyle = (sx / 4) % 2 === 0 ? '#15803d' : '#fef3c7';
+          ctx.fillRect(x + sx, y - 25, 4, 6);
+        }
+        ctx.fillStyle = '#14532d';
+        ctx.fillRect(x - 21, y - 26, 42, 1);
+        ctx.fillStyle = '#1c1917';
+        ctx.fillRect(x - 6, y - 36, 12, 9);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(x - 3, y - 34, 6, 5);
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(x - 1, y - 33, 2, 3);
         break;
       }
     }

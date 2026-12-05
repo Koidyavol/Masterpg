@@ -1,15 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FacilityModal } from './components/FacilityModal';
 import { GameHud } from './components/GameHud';
+import { InventoryModal } from './components/InventoryModal';
 import { PauseModal } from './components/PauseModal';
 import { TitleScreen } from './components/TitleScreen';
 import { gameAudio } from './game/audio';
 import { RpgEngine } from './game/engine';
-import { EngineSettings, GameState, HudSnapshot, SpriteSheetData } from './game/types';
+import {
+  EngineSettings,
+  FacilityType,
+  GameState,
+  HudSnapshot,
+  InventoryItemId,
+  SpriteSheetData,
+} from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   regionName: 'Desa Awal',
   tileX: 60,
   tileY: 63,
+  hp: 5,
+  maxHp: 5,
   stamina: 100,
   isSprinting: false,
   facing: 'down',
@@ -18,9 +29,24 @@ const INITIAL_HUD: HudSnapshot = {
   moveSpeedScale: 1,
   interactPrompt: null,
   dialogue: null,
+  activeFacility: null,
   activatedRunes: 0,
   totalRunes: 6,
+  slimesDefeated: 0,
+  gold: 0,
+  inventory: [],
   customSpriteName: null,
+  npcStatus: {
+    name: 'Hana',
+    brainLabel: 'Menuju Desa Awal',
+    hp: 6,
+    maxHp: 6,
+    slimesDefeated: 0,
+    behaviorMode: 'autonomous',
+    weaponLevel: 1,
+    weaponName: 'Katana Besi',
+    weaponDamage: 1,
+  },
 };
 
 export default function App() {
@@ -43,6 +69,21 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleInventory = useCallback(() => {
+    setGameState((prev) => {
+      const next = prev === 'PLAYING' ? 'INVENTORY' : prev === 'INVENTORY' ? 'PLAYING' : prev;
+      engineRef.current?.setGameState(next);
+      gameAudio.playUiClick();
+      return next;
+    });
+  }, []);
+
+  const handleFacilityChange = useCallback((facility: FacilityType | null) => {
+    const next: GameState = facility ? 'FACILITY' : 'PLAYING';
+    setGameState(next);
+    engineRef.current?.setGameState(next);
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -50,7 +91,10 @@ export default function App() {
     const engine = new RpgEngine(
       canvas,
       (snapshot) => setHud(snapshot),
-      () => handleTogglePause()
+      () => handleTogglePause(),
+      () => handleToggleInventory(),
+      (facility) => handleFacilityChange(facility),
+      () => setGameState('GAME_OVER')
     );
     engineRef.current = engine;
     engine.setGameState(gameStateRef.current);
@@ -60,7 +104,7 @@ export default function App() {
       engine.destroy();
       engineRef.current = null;
     };
-  }, [handleTogglePause]);
+  }, [handleTogglePause, handleToggleInventory, handleFacilityChange]);
 
   const handleStartGame = useCallback(() => {
     gameAudio.playUiClick();
@@ -79,6 +123,23 @@ export default function App() {
     setGameState('PAUSED');
     engineRef.current?.setGameState('PAUSED');
   }, []);
+
+  const handleOpenInventory = useCallback(() => {
+    gameAudio.playUiClick();
+    setGameState('INVENTORY');
+    engineRef.current?.setGameState('INVENTORY');
+  }, []);
+
+  const handleCraftPotion = useCallback(() => {
+    engineRef.current?.craftSlimePotion();
+  }, []);
+
+  const handleUseInventoryItem = useCallback(
+    (itemId: InventoryItemId, target: 'player' | 'npc') => {
+      engineRef.current?.useInventoryItem(itemId, target);
+    },
+    []
+  );
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -131,11 +192,69 @@ export default function App() {
           muted={muted}
           onToggleMute={handleToggleMute}
           onOpenPause={handleOpenPause}
+          onOpenInventory={handleOpenInventory}
           onBindMinimap={handleBindMinimap}
           onAdvanceDialogue={() => engineRef.current?.triggerInteract()}
+          onSelectDialogueChoice={(choiceId) => engineRef.current?.handleDialogueChoice(choiceId)}
           onTouchMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
           onTouchDash={() => engineRef.current?.triggerTouchDash()}
           onTouchInteract={() => engineRef.current?.triggerInteract()}
+        />
+      )}
+
+      {gameState === 'GAME_OVER' && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#070c09]/82">
+          <div className="w-full max-w-sm bg-[#121b16] border-2 border-[#b82838] rounded-md p-6 text-center shadow-2xl">
+            <h2 className="font-pixel text-2xl text-[#f87171]">Tumbang!</h2>
+            <p className="mt-2 text-sm text-[#d8d2bf]">
+              Slime di Hutan Rimbun berhasil mengalahkanmu. Total Slime dikalahkan Hana:{' '}
+              <span className="font-mono-tabular text-[#f4f1e8] font-semibold">
+                {hud.npcStatus.slimesDefeated}
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                gameAudio.playUiClick();
+                engineRef.current?.resetToSpawn();
+                setGameState('PLAYING');
+                engineRef.current?.setGameState('PLAYING');
+              }}
+              className="mt-5 w-full py-3 rounded bg-[#d4a74a] hover:bg-[#e3b85b] text-[#141c17] font-pixel text-sm shadow-[0_3px_0_#7d5b18] cursor-pointer"
+            >
+              Bangkit di Desa
+            </button>
+          </div>
+        </div>
+      )}
+
+      {gameState === 'FACILITY' && hud.activeFacility && (
+        <FacilityModal
+          facility={hud.activeFacility}
+          gold={hud.gold}
+          playerHp={hud.hp}
+          playerMaxHp={hud.maxHp}
+          npcStatus={hud.npcStatus}
+          inventory={hud.inventory}
+          onHealHospital={() => engineRef.current?.healAtHospital()}
+          onUpgradeWeapon={() => engineRef.current?.upgradeNpcWeapon()}
+          onBuyPotion={(id) => engineRef.current?.buyShopItem(id)}
+          onSellSlimeStone={(qty) => engineRef.current?.sellSlimeStone(qty)}
+          onClose={() => engineRef.current?.closeFacility()}
+        />
+      )}
+
+      {gameState === 'INVENTORY' && (
+        <InventoryModal
+          gold={hud.gold}
+          hp={hud.hp}
+          maxHp={hud.maxHp}
+          npcHp={hud.npcStatus.hp}
+          npcMaxHp={hud.npcStatus.maxHp}
+          inventory={hud.inventory}
+          onCraftPotion={handleCraftPotion}
+          onUseItem={handleUseInventoryItem}
+          onClose={handleResumeGame}
         />
       )}
 

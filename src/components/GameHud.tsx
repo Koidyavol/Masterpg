@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal, Volume2, VolumeX, Compass, Sparkles } from 'lucide-react';
+import {
+  Backpack,
+  Coins,
+  Compass,
+  SlidersHorizontal,
+  Sparkles,
+  Swords,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { HudSnapshot } from '../game/types';
 
 interface GameHudProps {
@@ -7,8 +16,10 @@ interface GameHudProps {
   muted: boolean;
   onToggleMute: () => void;
   onOpenPause: () => void;
+  onOpenInventory: () => void;
   onBindMinimap: (canvas: HTMLCanvasElement | null) => void;
   onAdvanceDialogue: () => void;
+  onSelectDialogueChoice: (choiceId: string) => void;
   onTouchMove: (x: number, y: number) => void;
   onTouchDash: () => void;
   onTouchInteract: () => void;
@@ -19,8 +30,10 @@ export function GameHud({
   muted,
   onToggleMute,
   onOpenPause,
+  onOpenInventory,
   onBindMinimap,
   onAdvanceDialogue,
+  onSelectDialogueChoice,
   onTouchMove,
   onTouchDash,
   onTouchInteract,
@@ -58,20 +71,46 @@ export function GameHud({
             <span className="font-pixel text-sm tracking-wide truncate">{hud.regionName}</span>
           </div>
 
-          <div className="mt-1 flex items-center gap-2 text-xs text-[#b5c2b8] font-mono-tabular">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#b5c2b8] font-mono-tabular">
             <span>
               X:{hud.tileX} Y:{hud.tileY}
             </span>
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1 text-[#7dd3fc]">
               <Sparkles className="w-3 h-3" />
-              Rune {hud.activatedRunes}/{hud.totalRunes}
+              {hud.activatedRunes}/{hud.totalRunes}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 text-[#f87171]">
+              <Swords className="w-3 h-3" />
+              {hud.npcStatus.slimesDefeated}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 text-[#fde047]">
+              <Coins className="w-3 h-3" />
+              {hud.gold}
             </span>
           </div>
 
-          {/* Stamina Bar */}
+          {/* HP Bar */}
           <div className="mt-2">
-            <div className="flex items-center justify-between text-[11px] text-[#c7d1c9] font-mono-tabular mb-1">
+            <div className="flex items-center justify-between text-[11px] text-[#e5d5d5] font-mono-tabular mb-0.5">
+              <span>HP</span>
+              <span>
+                {hud.hp}/{hud.maxHp}
+              </span>
+            </div>
+            <div className="w-44 h-2 bg-[#0a0f0c] border border-[#3d2d2d] rounded-xs overflow-hidden">
+              <div
+                className="h-full bg-[#ef4444] transition-[width] duration-100"
+                style={{ width: `${(hud.hp / Math.max(1, hud.maxHp)) * 100}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Stamina Bar */}
+          <div className="mt-1.5">
+            <div className="flex items-center justify-between text-[11px] text-[#c7d1c9] font-mono-tabular mb-0.5">
               <span>{hud.isSprinting ? 'Lari (Shift)' : 'Stamina'}</span>
               <span>{hud.stamina}</span>
             </div>
@@ -86,13 +125,34 @@ export function GameHud({
           </div>
 
           <div className="mt-1.5 text-[11px] text-[#96a69a] font-mono-tabular">
-            Kamera: {cameraLabel} · {hud.zoom.toFixed(1)}x
+            I Tas · E Interaksi · {cameraLabel} {hud.zoom.toFixed(1)}x
+          </div>
+
+          <div className="mt-1 text-[11px] text-[#e9d5ff] font-mono-tabular truncate">
+            <span className="text-[#e879f9] font-semibold">
+              {hud.npcStatus.name} Lv.{hud.npcStatus.weaponLevel}
+            </span>
+            <span aria-hidden="true"> · </span>
+            <span className="text-[#f0abfc]">
+              HP {hud.npcStatus.hp}/{hud.npcStatus.maxHp}
+            </span>
+            <span aria-hidden="true"> · </span>
+            <span className="text-[#c4b5fd]">{hud.npcStatus.brainLabel}</span>
           </div>
         </div>
 
         {/* Top-Right: Minimap & Controls */}
         <div className="flex items-start gap-2.5">
           <div className="pointer-events-auto flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={onOpenInventory}
+              title="Buka Inventaris (I)"
+              className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-md bg-[#111915]/92 border border-[#3a4d3f] text-[#f4f1e8] hover:bg-[#1b2721] hover:border-[#62836a] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Backpack className="w-4 h-4 text-[#6ee7b7]" />
+              <span className="hidden sm:inline">Tas (I)</span>
+            </button>
             <button
               type="button"
               onClick={onOpenPause}
@@ -194,6 +254,25 @@ export function GameHud({
               <p className="text-sm sm:text-base text-[#f4f1e8] leading-relaxed">
                 {hud.dialogue.lines[hud.dialogue.lineIndex]}
               </p>
+              {hud.dialogue.choices &&
+                hud.dialogue.choices.length > 0 &&
+                hud.dialogue.lineIndex === hud.dialogue.lines.length - 1 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {hud.dialogue.choices.map((choice) => (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectDialogueChoice(choice.id);
+                        }}
+                        className="px-3 py-1.5 rounded bg-[#1d2b23] hover:bg-[#2a3f33] border border-[#d4a74a]/70 text-xs text-[#f4f1e8] font-medium cursor-pointer whitespace-nowrap transition-colors"
+                      >
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               <div className="mt-2.5 text-right text-xs text-[#b5c2b8] font-mono-tabular">
                 Tekan E / Space atau klik untuk lanjut
               </div>
@@ -212,7 +291,7 @@ export function GameHud({
 
         {/* Touch Action Buttons */}
         {showTouchPad ? (
-          <div className="pointer-events-auto flex flex-col gap-2">
+          <div className="pointer-events-auto flex items-end gap-2">
             <button
               type="button"
               onClick={onTouchInteract}

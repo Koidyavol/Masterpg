@@ -182,9 +182,11 @@ export function generateOpenWorld(): WorldData {
     }
   };
 
-  // North Royal Road (crosses river at x=59..61 on a stone bridge, leads straight into Kingdom)
+  // North Royal Road (crosses Crystal River on a stone bridge, widens at Royal Gate Forecourt, leads into Kingdom)
   for (let y = 55; y >= 33; y--) {
-    for (let x = 59; x <= 61; x++) {
+    const xStart = y <= 34 ? 58 : 59;
+    const xEnd = y <= 34 ? 62 : 61;
+    for (let x = xStart; x <= xEnd; x++) {
       const current = getTile(x, y);
       if (current === TileType.WATER || current === TileType.DEEP_WATER) {
         setTile(x, y, TileType.STONE_BRIDGE);
@@ -216,8 +218,8 @@ export function generateOpenWorld(): WorldData {
     setTile(46, y, TileType.WATER);
     setTile(74, y, TileType.WATER);
   }
-  // Stone bridge crossing the castle moat into the Royal Gate
-  for (let y = 30; y <= 33; y++) {
+  // Stone bridge spanning strictly across the castle moat (y=31..32) into the Royal Gate
+  for (let y = 31; y <= 32; y++) {
     for (let x = 58; x <= 62; x++) {
       setTile(x, y, TileType.STONE_BRIDGE);
     }
@@ -228,7 +230,7 @@ export function generateOpenWorld(): WorldData {
       setTile(x, y, TileType.ROYAL_PAVING);
     }
   }
-  // Crimson Royal Carpet leading from Gatehouse to Castle Keep doors
+  // Crimson Royal Carpet leading cleanly from Gatehouse threshold to Castle Keep doors
   for (let y = 17; y <= 30; y++) {
     for (let x = 59; x <= 61; x++) {
       setTile(x, y, TileType.ROYAL_CARPET);
@@ -254,6 +256,14 @@ export function generateOpenWorld(): WorldData {
     }
   }
 
+  // Bottom-center region: pure grass tiles only (south of Starter Village)
+  for (let y = 71; y < MAP_HEIGHT - 3; y++) {
+    for (let x = 48; x <= 72; x++) {
+      if (Math.hypot(x - 60, y - 62) <= 9.5) continue;
+      setTile(x, y, TileType.GRASS);
+    }
+  }
+
   // Helper to place props cleanly
   const occupied = new Set<string>();
   const markOccupied = (tx: number, ty: number, w = 1, h = 1) => {
@@ -272,7 +282,8 @@ export function generateOpenWorld(): WorldData {
     tileY: number,
     collider?: WorldProp['collider'],
     interactTitle?: string,
-    interactLines?: string[]
+    interactLines?: string[],
+    facility?: WorldProp['facility']
   ) => {
     props.push({
       id,
@@ -282,6 +293,7 @@ export function generateOpenWorld(): WorldData {
       collider,
       interactTitle,
       interactLines,
+      facility,
       variant: Math.floor(hash2d(tileX, tileY, 991) * 4),
       activated: false,
     });
@@ -289,6 +301,43 @@ export function generateOpenWorld(): WorldData {
 
   // Reserve spawn zone
   markOccupied(58, 60, 5, 6);
+
+  // 4c. Bottom-Center Town District (Rumah Sakit, Blacksmith, Toko Item) neatly aligned on grass
+  addProp(
+    'facility_hospital',
+    PropType.HOSPITAL,
+    53,
+    78,
+    { offsetX: -20, offsetY: -22, width: 40, height: 22 },
+    'Masuk Rumah Sakit',
+    ['Klinik penyembuhan untuk memulihkan HP Hana dan penjelajah.'],
+    'hospital'
+  );
+  markOccupied(51, 75, 5, 5);
+
+  addProp(
+    'facility_blacksmith',
+    PropType.BLACKSMITH,
+    60,
+    78,
+    { offsetX: -20, offsetY: -22, width: 40, height: 22 },
+    'Masuk Blacksmith',
+    ['Bengkel tempa untuk meng-upgrade senjata Hana menjadi lebih kuat.'],
+    'blacksmith'
+  );
+  markOccupied(58, 75, 5, 5);
+
+  addProp(
+    'facility_item_shop',
+    PropType.ITEM_SHOP,
+    67,
+    78,
+    { offsetX: -20, offsetY: -22, width: 40, height: 22 },
+    'Masuk Toko Item',
+    ['Toko perlengkapan untuk membeli potion atau menjual drop monster.'],
+    'item_shop'
+  );
+  markOccupied(65, 75, 5, 5);
 
   // 5. Village Landmarks
   addProp(
@@ -687,8 +736,9 @@ export function generateOpenWorld(): WorldData {
         continue;
       }
 
-      // Keep clearings open around village, kingdom & landmarks
+      // Keep clearings open around village, kingdom, bottom-center grass plains & landmarks
       if (x >= 44 && x <= 76 && y >= 6 && y <= 36) continue;
+      if (x >= 48 && x <= 72 && y >= 71) continue;
       if (Math.hypot(x - 60, y - 62) < 12) continue;
       if (Math.hypot(x - 28, y - 28) < 5) continue;
       if (Math.hypot(x - 90, y - 28) < 9) continue;
@@ -733,18 +783,31 @@ export function generateOpenWorld(): WorldData {
     }
   }
 
-  // 10. Post-pass: assign left/middle/right bridge variants & royal compass medallion spots
+  // 10. Post-pass: assign edge-aware bridge/carpet bitmasks & royal courtyard paving
   for (let y = 0; y < MAP_HEIGHT; y++) {
     for (let x = 0; x < MAP_WIDTH; x++) {
       const i = idx(x, y);
       const t = getTile(x, y);
-      if (t === TileType.WOOD_BRIDGE || t === TileType.STONE_BRIDGE) {
+      if (t === TileType.WOOD_BRIDGE) {
         const leftSame = getTile(x - 1, y) === t;
         const rightSame = getTile(x + 1, y) === t;
         if (!leftSame && !rightSame) variants[i] = 3;
         else if (!leftSame && rightSame) variants[i] = 0;
         else if (leftSame && !rightSame) variants[i] = 2;
         else variants[i] = 1;
+      } else if (t === TileType.STONE_BRIDGE) {
+        const leftEdge = getTile(x - 1, y) !== t ? 1 : 0;
+        const rightEdge = getTile(x + 1, y) !== t ? 2 : 0;
+        const topEnd = getTile(x, y - 1) !== t ? 4 : 0;
+        const bottomEnd = getTile(x, y + 1) !== t ? 8 : 0;
+        variants[i] = leftEdge | rightEdge | topEnd | bottomEnd;
+      } else if (t === TileType.ROYAL_CARPET) {
+        const leftEdge = getTile(x - 1, y) !== t ? 1 : 0;
+        const rightEdge = getTile(x + 1, y) !== t ? 2 : 0;
+        const topEnd = getTile(x, y - 1) !== t ? 4 : 0;
+        const bottomEnd = getTile(x, y + 1) !== t ? 8 : 0;
+        const phaseBit = (y & 1) << 4;
+        variants[i] = leftEdge | rightEdge | topEnd | bottomEnd | phaseBit;
       } else if (t === TileType.ROYAL_PAVING) {
         variants[i] = 0;
       }

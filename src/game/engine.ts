@@ -1,7 +1,24 @@
 import { gameAudio } from './audio';
 import {
+  getWeaponTier,
+  SHOP_POTION_OFFERS,
+  SLIME_STONE_SELL_PRICE,
+  WEAPON_TIERS,
+} from './facilities';
+import {
+  buildNpcDialogue,
+  createAutonomousNpc,
+  drawNpcThoughtBubble,
+  getNpcBrainLabel,
+  setNpcThought,
+  updateAutonomousNpc,
+} from './npc';
+import { createTopLeftSlimes, drawSlime } from './slimes';
+import {
   createDefaultSpriteSheet,
   loadSpriteSheetFromUrl,
+  NPC_RONIN_SPRITE_LABEL,
+  NPC_RONIN_SPRITE_URL,
   USER_DEFAULT_SPRITE_LABEL,
   USER_DEFAULT_SPRITE_URL,
 } from './spriteSheet';
@@ -11,11 +28,17 @@ import {
   DialogueData,
   Direction,
   EngineSettings,
+  FacilityType,
   GameState,
   HudSnapshot,
+  InventoryItem,
+  InventoryItemId,
+  NpcCompanion,
   PropType,
+  SlimeEnemy,
   SpriteSheetData,
   TileType,
+  WorldLootDrop,
   WorldProp,
 } from './types';
 import {
@@ -42,6 +65,16 @@ interface Particle {
   alpha: number;
 }
 
+interface FloatingText {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 export class RpgEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -51,10 +84,15 @@ export class RpgEngine {
   private world: WorldData;
   private tileset: PixelTileset;
   private spriteSheet: SpriteSheetData;
+  private npcSpriteSheet: SpriteSheetData;
+  private npc: NpcCompanion;
+  private slimes: SlimeEnemy[] = [];
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
   private elapsedTime = 0;
+  private hitstopTimer = 0;
+  private damageFlashAlpha = 0;
 
   private gameState: GameState = 'TITLE_MENU';
 
@@ -69,6 +107,9 @@ export class RpgEngine {
     lastStepIndex: 0,
     isMoving: false,
     isSprinting: false,
+    hp: 5,
+    maxHp: 5,
+    invulnTimer: 0,
     stamina: 100,
     dashTimer: 0,
     dashCooldown: 0,
@@ -101,37 +142,62 @@ export class RpgEngine {
   private dashBufferTimer = 0;
   private touchMove = { x: 0, y: 0 };
 
-  // World interaction & dialogue
+  // World interaction, combat stats, loot & dialogue
   private nearestInteractable: WorldProp | null = null;
+  private nearestNpc = false;
   private dialogue: DialogueData | null = null;
+  private activeFacility: FacilityType | null = null;
   private activatedRuneIds = new Set<string>();
+  private slimesDefeated = 0;
+  private lootDrops: WorldLootDrop[] = [];
+  private lootCounter = 0;
+  private gold = 0;
+  private inventoryCounts: Record<InventoryItemId, number> = {
+    slime_stone: 0,
+    slime_potion: 0,
+    great_potion: 0,
+  };
 
-  // Particles
+  // Particles & floating combat text
   private particles: Particle[] = [];
+  private floatingTexts: FloatingText[] = [];
   private ambientFireflies: Array<{ x: number; y: number; phase: number; speed: number }> = [];
 
-  // HUD throttle
+  // HUD throttle & callbacks
   private onHudChange: (snapshot: HudSnapshot) => void;
   private onRequestPauseToggle: () => void;
+  private onRequestInventoryToggle: () => void;
+  private onRequestFacilityChange: (facility: FacilityType | null) => void;
+  private onGameOver: () => void;
   private lastHudPush = 0;
   private lastHudSignature = '';
 
   constructor(
     canvas: HTMLCanvasElement,
     onHudChange: (snapshot: HudSnapshot) => void,
-    onRequestPauseToggle: () => void
+    onRequestPauseToggle: () => void,
+    onRequestInventoryToggle: () => void,
+    onRequestFacilityChange: (facility: FacilityType | null) => void,
+    onGameOver: () => void
   ) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.onHudChange = onHudChange;
     this.onRequestPauseToggle = onRequestPauseToggle;
+    this.onRequestInventoryToggle = onRequestInventoryToggle;
+    this.onRequestFacilityChange = onRequestFacilityChange;
+    this.onGameOver = onGameOver;
 
     this.world = generateOpenWorld();
+    this.slimes = createTopLeftSlimes(this.world);
+    this.npc = createAutonomousNpc();
     this.tileset = new PixelTileset();
     this.spriteSheet = createDefaultSpriteSheet();
+    this.npcSpriteSheet = createDefaultSpriteSheet();
     this.minimapBase = this.bakeMinimapTerrain();
     this.tileset.loadFromSheetUrl();
     this.loadUserDefaultSprite();
+    this.loadNpcSprite();
 
     // Seed ambient drifting fireflies/pollen across the world
     for (let i = 0; i < 95; i++) {
@@ -161,6 +227,22 @@ export class RpgEngine {
       })
       .catch(() => {
         // Fallback to procedural 8-bit sprite already loaded
+      });
+  }
+
+  private loadNpcSprite(): void {
+    loadSpriteSheetFromUrl(
+      NPC_RONIN_SPRITE_URL,
+      NPC_RONIN_SPRITE_LABEL,
+      '4x4',
+      false,
+      true
+    )
+      .then((sheet) => {
+        this.npcSpriteSheet = sheet;
+      })
+      .catch(() => {
+        // Fallback to procedural sprite already loaded
       });
   }
 
@@ -241,8 +323,11 @@ export class RpgEngine {
     this.player.vx = 0;
     this.player.vy = 0;
     this.player.facing = 'down';
+    this.player.hp = this.player.maxHp;
+    this.player.invulnTimer = 0.8;
     this.player.stamina = 100;
     this.dialogue = null;
+    this.activeFacility = null;
     this.camera.x = this.player.x;
     this.camera.y = this.player.y;
     this.camera.lookAheadX = 0;
@@ -270,8 +355,23 @@ export class RpgEngine {
         this.pushHud(true);
         return;
       }
+      if (this.gameState === 'FACILITY') {
+        this.closeFacility();
+        return;
+      }
+      if (this.gameState === 'INVENTORY') {
+        this.onRequestInventoryToggle();
+        return;
+      }
       if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED') {
         this.onRequestPauseToggle();
+      }
+      return;
+    }
+
+    if ((e.code === 'KeyI' || e.code === 'KeyB') && !e.repeat) {
+      if (!this.dialogue && (this.gameState === 'PLAYING' || this.gameState === 'INVENTORY')) {
+        this.onRequestInventoryToggle();
       }
       return;
     }
@@ -348,11 +448,21 @@ export class RpgEngine {
     this.camera.currentZoom +=
       (this.settings.zoom - this.camera.currentZoom) * (1 - Math.exp(-12 * dt));
 
-    // Decaying camera shake
+    // Decaying camera shake & damage flash
     if (this.camera.shakeMag > 0.01) {
       this.camera.shakeMag *= Math.exp(-18 * dt);
     } else {
       this.camera.shakeMag = 0;
+    }
+    if (this.damageFlashAlpha > 0.01) {
+      this.damageFlashAlpha *= Math.exp(-10 * dt);
+    } else {
+      this.damageFlashAlpha = 0;
+    }
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer -= dt;
+      return;
     }
 
     this.updateParticles(dt);
@@ -370,8 +480,17 @@ export class RpgEngine {
       return;
     }
 
-    if (this.gameState === 'PAUSED') {
+    if (
+      this.gameState === 'PAUSED' ||
+      this.gameState === 'INVENTORY' ||
+      this.gameState === 'FACILITY' ||
+      this.gameState === 'GAME_OVER'
+    ) {
       return;
+    }
+
+    if (this.player.invulnTimer > 0) {
+      this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
     }
 
     // Check interact / dialogue input
@@ -384,8 +503,16 @@ export class RpgEngine {
         this.advanceDialogue();
         this.dashBufferTimer = 0;
         return;
+      } else if (this.nearestNpc) {
+        this.startNpcDialogue();
+        this.dashBufferTimer = 0;
+        return;
       } else if (this.nearestInteractable) {
-        this.startDialogue(this.nearestInteractable);
+        if (this.nearestInteractable.facility) {
+          this.openFacility(this.nearestInteractable.facility);
+        } else {
+          this.startDialogue(this.nearestInteractable);
+        }
         this.dashBufferTimer = 0;
         return;
       }
@@ -396,14 +523,122 @@ export class RpgEngine {
       this.player.vx *= Math.exp(-22 * dt);
       this.player.vy *= Math.exp(-22 * dt);
       this.player.isMoving = false;
+      this.updateAutonomousNpcStep(dt);
       this.updateCamera(dt, 0, 0);
       return;
     }
 
     this.updatePlayerMovement(dt);
+    this.updateAutonomousNpcStep(dt);
+    this.shareNpcLootIfClose();
+    this.updateSlimes(dt);
+    this.updateLootDrops(dt);
     this.updateNearestInteractable();
     this.updateCamera(dt, this.player.vx, this.player.vy);
     this.pushHud(false);
+  }
+
+  private shareNpcLootIfClose(): void {
+    if (this.npc.gold <= 0 && this.npc.stones <= 0) return;
+    if (Math.hypot(this.npc.x - this.player.x, this.npc.y - this.player.y) > 26) return;
+
+    const sharedGold = this.npc.gold;
+    const sharedStones = this.npc.stones;
+    this.npc.gold = 0;
+    this.npc.stones = 0;
+
+    if (sharedGold > 0) {
+      this.gold += sharedGold;
+      this.floatingTexts.push({
+        x: this.player.x,
+        y: this.player.y - 18,
+        vy: -20,
+        text: `+${sharedGold} Emas`,
+        color: '#fde047',
+        life: 0,
+        maxLife: 0.85,
+      });
+    }
+    if (sharedStones > 0) {
+      this.inventoryCounts.slime_stone += sharedStones;
+      this.floatingTexts.push({
+        x: this.player.x,
+        y: this.player.y - 25,
+        vy: -20,
+        text: `+${sharedStones} Batu Slime`,
+        color: '#6ee7b7',
+        life: 0,
+        maxLife: 0.9,
+      });
+    }
+    gameAudio.playCoinPickup();
+    setNpcThought(this.npc, 'Ini hasil buruan kita!', 2.0);
+    this.pushHud(true);
+  }
+
+  private updateAutonomousNpcStep(dt: number): void {
+    updateAutonomousNpc(this.npc, {
+      dt,
+      playerX: this.player.x,
+      playerY: this.player.y,
+      isDialogueOpen: Boolean(this.dialogue),
+      slimes: this.slimes,
+      lootDrops: this.lootDrops,
+      collidesAt: (px, py, hw, hh) => this.collidesAt(px, py, hw, hh),
+      onAttackSlash: () => {
+        if (Math.hypot(this.npc.x - this.player.x, this.npc.y - this.player.y) < 165) {
+          gameAudio.playSwordSlash();
+        }
+      },
+      onHitSlime: (slime, dx, dy, dist, damage, angle) => {
+        this.hitSlime(slime, dx, dy, dist, damage, angle, true);
+      },
+      onCollectLoot: (drop) => {
+        const idx = this.lootDrops.indexOf(drop);
+        if (idx === -1) return;
+        this.lootDrops.splice(idx, 1);
+        const nearPlayer =
+          Math.hypot(this.npc.x - this.player.x, this.npc.y - this.player.y) < 165;
+        if (drop.type === 'gold') {
+          this.npc.gold += drop.amount;
+          if (nearPlayer) gameAudio.playCoinPickup();
+          setNpcThought(this.npc, `+${drop.amount} Emas!`);
+        } else {
+          this.npc.stones += drop.amount;
+          if (nearPlayer) gameAudio.playItemPickup();
+          setNpcThought(this.npc, `+${drop.amount} Batu Slime!`);
+        }
+        this.pushHud(true);
+      },
+      onHealEffect: (x, y, text) => {
+        this.floatingTexts.push({
+          x,
+          y,
+          vy: -18,
+          text,
+          color: '#4ade80',
+          life: 0,
+          maxLife: 0.85,
+        });
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          this.particles.push({
+            x,
+            y: y + 6,
+            vx: Math.cos(a) * 20,
+            vy: Math.sin(a) * 14 - 8,
+            life: 0,
+            maxLife: 0.42,
+            size: 2,
+            color: '#4ade80',
+            alpha: 0.9,
+          });
+        }
+      },
+      onDashDust: (x, y) => {
+        this.spawnDustBurst(x, y, 5);
+      },
+    });
   }
 
   private updatePlayerMovement(dt: number): void {
@@ -687,6 +922,9 @@ export class RpgEngine {
   }
 
   private updateNearestInteractable(): void {
+    const npcDist = Math.hypot(this.npc.x - this.player.x, this.npc.y - this.player.y);
+    this.nearestNpc = npcDist < 26;
+
     let best: WorldProp | null = null;
     let bestDist = 30;
     for (const prop of this.world.props) {
@@ -697,7 +935,62 @@ export class RpgEngine {
         best = prop;
       }
     }
-    this.nearestInteractable = best;
+    this.nearestInteractable = this.nearestNpc && npcDist <= bestDist ? null : best;
+  }
+
+  private startNpcDialogue(): void {
+    gameAudio.playDialogueBlip();
+    this.dialogue = buildNpcDialogue(this.npc);
+    this.pushHud(true);
+  }
+
+  public handleDialogueChoice(choiceId: string): void {
+    gameAudio.playUiClick();
+    if (choiceId === 'npc_follow') {
+      this.npc.behaviorMode = 'companion';
+      this.npc.waypoints = [];
+      setNpcThought(this.npc, 'Siap, aku ikut kamu!', 2.4, true);
+      this.dialogue = null;
+    } else if (choiceId === 'npc_roam') {
+      this.npc.behaviorMode = 'autonomous';
+      this.npc.waypoints = [];
+      this.npc.brainTimer = 0.3;
+      setNpcThought(this.npc, 'Oke, aku jelajah sendiri!', 2.4, true);
+      this.dialogue = null;
+    } else if (choiceId === 'npc_share_loot') {
+      const sharedGold = this.npc.gold;
+      const sharedStones = this.npc.stones;
+      this.npc.gold = 0;
+      this.npc.stones = 0;
+      if (sharedGold > 0) {
+        this.gold += sharedGold;
+        this.floatingTexts.push({
+          x: this.player.x,
+          y: this.player.y - 18,
+          vy: -20,
+          text: `+${sharedGold} Emas`,
+          color: '#fde047',
+          life: 0,
+          maxLife: 0.9,
+        });
+      }
+      if (sharedStones > 0) {
+        this.inventoryCounts.slime_stone += sharedStones;
+        this.floatingTexts.push({
+          x: this.player.x,
+          y: this.player.y - 25,
+          vy: -20,
+          text: `+${sharedStones} Batu Slime`,
+          color: '#6ee7b7',
+          life: 0,
+          maxLife: 0.95,
+        });
+      }
+      gameAudio.playCoinPickup();
+      setNpcThought(this.npc, 'Ini buatmu!', 2.2, true);
+      this.dialogue = null;
+    }
+    this.pushHud(true);
   }
 
   private startDialogue(prop: WorldProp): void {
@@ -802,6 +1095,613 @@ export class RpgEngine {
     }
   }
 
+  private hitSlime(
+    slime: SlimeEnemy,
+    dx: number,
+    dy: number,
+    dist: number,
+    damage = 1,
+    attackAngle = 0,
+    fromNpc = false
+  ): void {
+    slime.hp -= damage;
+    slime.hitFlashTimer = 0.11;
+
+    const nx = dist > 0.1 ? dx / dist : Math.cos(attackAngle);
+    const ny = dist > 0.1 ? dy / dist : Math.sin(attackAngle);
+    slime.vx = nx * 135;
+    slime.vy = ny * 135;
+    if (slime.state === 'windup' || slime.state === 'lunge') {
+      slime.state = 'chase';
+      slime.stateTimer = 0.45;
+    }
+
+    const nearPlayer = Math.hypot(slime.x - this.player.x, slime.y - this.player.y) < 165;
+    if (!fromNpc) {
+      this.hitstopTimer = slime.hp <= 0 ? 0.045 : 0.032;
+      this.camera.shakeMag = slime.hp <= 0 ? 2.4 : 1.5;
+    }
+
+    if (nearPlayer) {
+      this.floatingTexts.push({
+        x: slime.x + (Math.random() - 0.5) * 4,
+        y: slime.y - 12,
+        vy: -26,
+        text: damage > 1 ? `-${damage}!` : `-${damage}`,
+        color: fromNpc ? '#f0abfc' : damage > 1 ? '#fde047' : '#ffffff',
+        life: 0,
+        maxLife: 0.55,
+      });
+    }
+
+    const splashColor =
+      slime.variant === 'king' ? '#c084fc' : slime.variant === 'blue' ? '#38bdf8' : '#34d399';
+    for (let i = 0; i < (slime.hp <= 0 ? 14 : 6); i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 20 + Math.random() * 48;
+      this.particles.push({
+        x: slime.x,
+        y: slime.y - 4,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 12,
+        life: 0,
+        maxLife: 0.38 + Math.random() * 0.2,
+        size: slime.hp <= 0 ? 2.8 : 2,
+        color: i % 3 === 0 ? '#ffffff' : splashColor,
+        alpha: 0.95,
+      });
+    }
+
+    if (slime.hp <= 0) {
+      slime.dead = true;
+      slime.respawnTimer = 14;
+      if (fromNpc) {
+        this.npc.slimesDefeated += 1;
+        setNpcThought(this.npc, 'Kena kau!', 1.8);
+      } else {
+        this.slimesDefeated += 1;
+      }
+      this.spawnSlimeLoot(slime);
+      if (nearPlayer) gameAudio.playSlimeDefeat();
+      this.pushHud(true);
+    } else if (nearPlayer) {
+      gameAudio.playSlimeHit();
+    }
+  }
+
+  private spawnSlimeLoot(slime: SlimeEnemy): void {
+    const goldTotal =
+      slime.variant === 'king'
+        ? 15 + Math.floor(Math.random() * 8)
+        : slime.variant === 'blue'
+        ? 5 + Math.floor(Math.random() * 4)
+        : 2 + Math.floor(Math.random() * 3);
+
+    const coinDrops = slime.variant === 'king' ? 3 : slime.variant === 'blue' ? 2 : 1;
+    let remainingGold = goldTotal;
+    for (let i = 0; i < coinDrops; i++) {
+      const amount =
+        i === coinDrops - 1 ? remainingGold : Math.max(1, Math.floor(remainingGold / (coinDrops - i)));
+      remainingGold -= amount;
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 22 + Math.random() * 24;
+      this.lootDrops.push({
+        id: `loot_${++this.lootCounter}`,
+        type: 'gold',
+        amount,
+        x: slime.x,
+        y: slime.y - 2,
+        z: 3,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        vz: 48 + Math.random() * 24,
+        pickupDelay: 0.26,
+        bobPhase: Math.random() * Math.PI * 2,
+        life: 60,
+      });
+    }
+
+    const stoneTotal =
+      slime.variant === 'king'
+        ? 3 + Math.floor(Math.random() * 2)
+        : slime.variant === 'blue'
+        ? 2
+        : 1;
+    const stoneDrops = slime.variant === 'green' ? 1 : 2;
+    let remainingStones = stoneTotal;
+    for (let i = 0; i < stoneDrops; i++) {
+      const amount =
+        i === stoneDrops - 1
+          ? remainingStones
+          : Math.max(1, Math.floor(remainingStones / (stoneDrops - i)));
+      remainingStones -= amount;
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 20 + Math.random() * 22;
+      this.lootDrops.push({
+        id: `loot_${++this.lootCounter}`,
+        type: 'slime_stone',
+        amount,
+        x: slime.x,
+        y: slime.y - 2,
+        z: 4,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        vz: 54 + Math.random() * 22,
+        pickupDelay: 0.3,
+        bobPhase: Math.random() * Math.PI * 2,
+        life: 60,
+      });
+    }
+  }
+
+  private updateLootDrops(dt: number): void {
+    for (let i = this.lootDrops.length - 1; i >= 0; i--) {
+      const drop = this.lootDrops[i];
+      drop.life -= dt;
+      if (drop.life <= 0) {
+        this.lootDrops.splice(i, 1);
+        continue;
+      }
+
+      if (drop.pickupDelay > 0) {
+        drop.pickupDelay = Math.max(0, drop.pickupDelay - dt);
+      }
+
+      // Bounce physics
+      drop.vz -= 210 * dt;
+      drop.z += drop.vz * dt;
+      if (drop.z <= 0) {
+        drop.z = 0;
+        if (Math.abs(drop.vz) > 18) {
+          drop.vz = -drop.vz * 0.42;
+        } else {
+          drop.vz = 0;
+        }
+      }
+
+      // Ground drag
+      const drag = Math.exp(-6.5 * dt);
+      drop.vx *= drag;
+      drop.vy *= drag;
+
+      // Move drop with collision check so loot doesn't fly into water/walls
+      const nextX = drop.x + drop.vx * dt;
+      if (!this.collidesAt(nextX, drop.y, 2.5, 2)) {
+        drop.x = nextX;
+      } else {
+        drop.vx *= -0.4;
+      }
+      const nextY = drop.y + drop.vy * dt;
+      if (!this.collidesAt(drop.x, nextY, 2.5, 2)) {
+        drop.y = nextY;
+      } else {
+        drop.vy *= -0.4;
+      }
+
+      // Magnetic pull & pickup
+      const dx = this.player.x - drop.x;
+      const dy = this.player.y - 3 - drop.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (drop.pickupDelay <= 0 && dist < 30) {
+        const pullSpeed = 135;
+        const inv = 1 / Math.max(0.01, dist);
+        drop.x += dx * inv * pullSpeed * dt;
+        drop.y += dy * inv * pullSpeed * dt;
+      }
+
+      if (drop.pickupDelay <= 0 && dist < 10) {
+        if (drop.type === 'gold') {
+          this.gold += drop.amount;
+          gameAudio.playCoinPickup();
+          this.floatingTexts.push({
+            x: this.player.x,
+            y: this.player.y - 18,
+            vy: -20,
+            text: `+${drop.amount} Emas`,
+            color: '#fde047',
+            life: 0,
+            maxLife: 0.75,
+          });
+          for (let p = 0; p < 5; p++) {
+            this.particles.push({
+              x: drop.x,
+              y: drop.y - 2,
+              vx: (Math.random() - 0.5) * 28,
+              vy: -12 - Math.random() * 14,
+              life: 0,
+              maxLife: 0.3,
+              size: 1.8,
+              color: '#fde047',
+              alpha: 0.95,
+            });
+          }
+        } else {
+          this.inventoryCounts.slime_stone += drop.amount;
+          gameAudio.playItemPickup();
+          this.floatingTexts.push({
+            x: this.player.x,
+            y: this.player.y - 24,
+            vy: -20,
+            text: `+${drop.amount} Batu Slime`,
+            color: '#6ee7b7',
+            life: 0,
+            maxLife: 0.85,
+          });
+          for (let p = 0; p < 6; p++) {
+            this.particles.push({
+              x: drop.x,
+              y: drop.y - 2,
+              vx: (Math.random() - 0.5) * 30,
+              vy: -12 - Math.random() * 14,
+              life: 0,
+              maxLife: 0.34,
+              size: 2,
+              color: '#34d399',
+              alpha: 0.95,
+            });
+          }
+        }
+
+        this.lootDrops.splice(i, 1);
+        this.pushHud(true);
+      }
+    }
+  }
+
+  public openFacility(facility: FacilityType): void {
+    this.activeFacility = facility;
+    this.dialogue = null;
+    gameAudio.playUiClick();
+    this.onRequestFacilityChange(facility);
+    this.pushHud(true);
+  }
+
+  public closeFacility(): void {
+    this.activeFacility = null;
+    gameAudio.playUiClick();
+    this.onRequestFacilityChange(null);
+    this.pushHud(true);
+  }
+
+  public healAtHospital(): boolean {
+    const npcNeeds = this.npc.hp < this.npc.maxHp;
+    const playerNeeds = this.player.hp < this.player.maxHp;
+    if (!npcNeeds && !playerNeeds) return false;
+
+    this.npc.hp = this.npc.maxHp;
+    this.player.hp = this.player.maxHp;
+    gameAudio.playHealOrCraft();
+    setNpcThought(this.npc, 'Tubuh terasa segar lagi!', 2.4, true);
+
+    const targets = [
+      { x: this.player.x, y: this.player.y, show: playerNeeds },
+      { x: this.npc.x, y: this.npc.y, show: npcNeeds },
+    ];
+    for (const t of targets) {
+      if (!t.show) continue;
+      this.floatingTexts.push({
+        x: t.x,
+        y: t.y - 20,
+        vy: -20,
+        text: 'HP Penuh!',
+        color: '#4ade80',
+        life: 0,
+        maxLife: 0.9,
+      });
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        this.particles.push({
+          x: t.x,
+          y: t.y - 6,
+          vx: Math.cos(a) * 24,
+          vy: Math.sin(a) * 16 - 10,
+          life: 0,
+          maxLife: 0.45,
+          size: 2.2,
+          color: i % 2 === 0 ? '#4ade80' : '#bbf7d0',
+          alpha: 0.95,
+        });
+      }
+    }
+
+    this.pushHud(true);
+    return true;
+  }
+
+  public upgradeNpcWeapon(): boolean {
+    if (this.npc.weaponLevel >= WEAPON_TIERS.length) return false;
+    const nextTier = getWeaponTier(this.npc.weaponLevel + 1);
+    if (
+      this.gold < nextTier.goldCost ||
+      this.inventoryCounts.slime_stone < nextTier.stoneCost
+    ) {
+      return false;
+    }
+
+    this.gold -= nextTier.goldCost;
+    this.inventoryCounts.slime_stone -= nextTier.stoneCost;
+    this.npc.weaponLevel = nextTier.level;
+    this.npc.weaponName = nextTier.name;
+    this.npc.weaponDamage = nextTier.damage;
+
+    gameAudio.playForgeHammer();
+    setNpcThought(this.npc, `${nextTier.name} siap tempur!`, 2.6, true);
+    this.floatingTexts.push({
+      x: this.npc.x,
+      y: this.npc.y - 24,
+      vy: -22,
+      text: `Lv.${nextTier.level} ${nextTier.name}`,
+      color: '#fbbf24',
+      life: 0,
+      maxLife: 1.05,
+    });
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      this.particles.push({
+        x: this.npc.x,
+        y: this.npc.y - 8,
+        vx: Math.cos(a) * 32,
+        vy: Math.sin(a) * 20 - 12,
+        life: 0,
+        maxLife: 0.5,
+        size: 2.3,
+        color: i % 2 === 0 ? '#fbbf24' : '#fb923c',
+        alpha: 0.95,
+      });
+    }
+
+    this.pushHud(true);
+    return true;
+  }
+
+  public buyShopItem(itemId: 'slime_potion' | 'great_potion'): boolean {
+    const offer = SHOP_POTION_OFFERS.find((o) => o.id === itemId);
+    if (!offer || this.gold < offer.price) return false;
+
+    this.gold -= offer.price;
+    this.inventoryCounts[itemId] += 1;
+    gameAudio.playCoinsTrade();
+    this.pushHud(true);
+    return true;
+  }
+
+  public sellSlimeStone(qty: number): boolean {
+    const actual = Math.min(Math.max(0, Math.floor(qty)), this.inventoryCounts.slime_stone);
+    if (actual <= 0) return false;
+
+    this.inventoryCounts.slime_stone -= actual;
+    this.gold += actual * SLIME_STONE_SELL_PRICE;
+    gameAudio.playCoinsTrade();
+    this.pushHud(true);
+    return true;
+  }
+
+  public craftSlimePotion(): boolean {
+    if (this.inventoryCounts.slime_stone < 3) return false;
+    this.inventoryCounts.slime_stone -= 3;
+    this.inventoryCounts.slime_potion += 1;
+    gameAudio.playHealOrCraft();
+    this.pushHud(true);
+    return true;
+  }
+
+  public useInventoryItem(
+    itemId: InventoryItemId,
+    target: 'player' | 'npc' = 'player'
+  ): boolean {
+    if (itemId !== 'slime_potion' && itemId !== 'great_potion') return false;
+    if (this.inventoryCounts[itemId] <= 0) return false;
+
+    const unit = target === 'npc' ? this.npc : this.player;
+    if (unit.hp >= unit.maxHp) return false;
+
+    const healAmt = itemId === 'great_potion' ? unit.maxHp : 3;
+    const prevHp = unit.hp;
+    unit.hp = Math.min(unit.maxHp, unit.hp + healAmt);
+    const gained = unit.hp - prevHp;
+
+    this.inventoryCounts[itemId] -= 1;
+    gameAudio.playHealOrCraft();
+    if (target === 'npc') {
+      setNpcThought(this.npc, 'Makasih ramuannya!', 2.2, true);
+    }
+
+    this.floatingTexts.push({
+      x: unit.x,
+      y: unit.y - 20,
+      vy: -22,
+      text: `+${gained} HP`,
+      color: '#4ade80',
+      life: 0,
+      maxLife: 0.9,
+    });
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2;
+      this.particles.push({
+        x: unit.x,
+        y: unit.y - 6,
+        vx: Math.cos(angle) * 26,
+        vy: Math.sin(angle) * 18 - 10,
+        life: 0,
+        maxLife: 0.48,
+        size: 2.2,
+        color: i % 2 === 0 ? '#4ade80' : '#bbf7d0',
+        alpha: 0.95,
+      });
+    }
+    this.pushHud(true);
+    return true;
+  }
+
+  private updateSlimes(dt: number): void {
+    for (const slime of this.slimes) {
+      if (slime.dead) {
+        slime.respawnTimer -= dt;
+        if (slime.respawnTimer <= 0) {
+          slime.dead = false;
+          slime.hp = slime.maxHp;
+          slime.x = slime.spawnX;
+          slime.y = slime.spawnY;
+          slime.vx = 0;
+          slime.vy = 0;
+          slime.state = 'patrol';
+          slime.stateTimer = 0.8;
+        }
+        continue;
+      }
+
+      if (slime.hitFlashTimer > 0) {
+        slime.hitFlashTimer = Math.max(0, slime.hitFlashTimer - dt);
+      }
+
+      const dxToPlayer = this.player.x - slime.x;
+      const dyToPlayer = this.player.y - slime.y;
+      const distToPlayer = Math.hypot(dxToPlayer, dyToPlayer);
+      const dxToNpc = this.npc.x - slime.x;
+      const dyToNpc = this.npc.y - slime.y;
+      const distToNpc = Math.hypot(dxToNpc, dyToNpc);
+
+      const chaseNpc = distToNpc < distToPlayer && distToNpc < 95;
+      const dxTarget = chaseNpc ? dxToNpc : dxToPlayer;
+      const dyTarget = chaseNpc ? dyToNpc : dyToPlayer;
+      const distTarget = chaseNpc ? distToNpc : distToPlayer;
+      const distToSpawn = Math.hypot(slime.spawnX - slime.x, slime.spawnY - slime.y);
+
+      slime.stateTimer -= dt;
+
+      if (slime.state === 'patrol') {
+        if (distTarget < 88 && distToSpawn < 140) {
+          slime.state = 'chase';
+          slime.stateTimer = 0.6;
+        } else if (slime.stateTimer <= 0) {
+          if (distToSpawn > 55) {
+            slime.patrolAngle = Math.atan2(slime.spawnY - slime.y, slime.spawnX - slime.x);
+          } else {
+            slime.patrolAngle += (Math.random() - 0.5) * 2.4;
+          }
+          slime.vx = Math.cos(slime.patrolAngle) * 26;
+          slime.vy = Math.sin(slime.patrolAngle) * 26;
+          slime.stateTimer = 1.1 + Math.random() * 1.1;
+        }
+      } else if (slime.state === 'chase') {
+        if (distTarget > 135 || distToSpawn > 165) {
+          slime.state = 'patrol';
+          slime.stateTimer = 0.8;
+        } else if (distTarget < 32 && slime.stateTimer <= 0) {
+          // Telegraph lunge windup
+          slime.state = 'windup';
+          slime.stateTimer = 0.42;
+          const inv = 1 / Math.max(0.01, distTarget);
+          slime.lungeDirX = dxTarget * inv;
+          slime.lungeDirY = dyTarget * inv;
+        } else {
+          const hopSpeed = slime.variant === 'king' ? 34 : 42;
+          const inv = 1 / Math.max(0.01, distTarget);
+          slime.vx += (dxTarget * inv * hopSpeed - slime.vx) * (1 - Math.exp(-8 * dt));
+          slime.vy += (dyTarget * inv * hopSpeed - slime.vy) * (1 - Math.exp(-8 * dt));
+        }
+      } else if (slime.state === 'windup') {
+        slime.vx *= Math.exp(-16 * dt);
+        slime.vy *= Math.exp(-16 * dt);
+        if (slime.stateTimer <= 0) {
+          slime.state = 'lunge';
+          slime.stateTimer = 0.24;
+          const lungeSpeed = slime.variant === 'king' ? 128 : 118;
+          slime.vx = slime.lungeDirX * lungeSpeed;
+          slime.vy = slime.lungeDirY * lungeSpeed;
+        }
+      } else if (slime.state === 'lunge') {
+        if (slime.stateTimer <= 0) {
+          slime.state = 'chase';
+          slime.stateTimer = 0.9;
+        }
+      }
+
+      // Apply friction & advance slime position with tile/prop collision
+      if (slime.state === 'patrol') {
+        slime.vx *= Math.exp(-2.8 * dt);
+        slime.vy *= Math.exp(-2.8 * dt);
+      }
+
+      const stepX = slime.vx * dt;
+      const stepY = slime.vy * dt;
+      if (!this.collidesAt(slime.x + stepX, slime.y, slime.radius * 0.6, 2.5)) {
+        slime.x += stepX;
+      } else {
+        slime.vx *= -0.4;
+      }
+      if (!this.collidesAt(slime.x, slime.y + stepY, slime.radius * 0.6, 2.5)) {
+        slime.y += stepY;
+      } else {
+        slime.vy *= -0.4;
+      }
+
+      const moveSpd = Math.hypot(slime.vx, slime.vy);
+      if (moveSpd > 6) {
+        slime.hopPhase += dt * (moveSpd * 0.04);
+      }
+
+      // Check NPC contact damage
+      if (
+        this.npc.invulnTimer <= 0 &&
+        this.npc.dashTimer <= 0 &&
+        distToNpc < slime.radius + 5
+      ) {
+        this.npc.hp = Math.max(0, this.npc.hp - 1);
+        this.npc.invulnTimer = 0.95;
+        const kInv = 1 / Math.max(0.01, distToNpc);
+        this.npc.vx = dxToNpc * kInv * 115;
+        this.npc.vy = dyToNpc * kInv * 115;
+        if (distToPlayer < 165) {
+          this.floatingTexts.push({
+            x: this.npc.x,
+            y: this.npc.y - 20,
+            vy: -20,
+            text: '-1',
+            color: '#f87171',
+            life: 0,
+            maxLife: 0.55,
+          });
+        }
+        if (this.npc.hp <= 0) {
+          // Hana retreats to Starter Village to recover
+          this.npc.x = 57 * TILE_SIZE + 8;
+          this.npc.y = 61 * TILE_SIZE + 8;
+          this.npc.hp = 4;
+          this.npc.waypoints = [];
+          this.npc.brainState = 'rest';
+          setNpcThought(this.npc, 'Mundur ke desa...', 2.5, true);
+        }
+        this.pushHud(true);
+      }
+
+      // Check player contact damage (dash grants brief i-frames)
+      if (
+        this.player.invulnTimer <= 0 &&
+        this.player.dashTimer <= 0 &&
+        Math.hypot(this.player.x - slime.x, this.player.y - slime.y) < slime.radius + 5
+      ) {
+        this.player.hp = Math.max(0, this.player.hp - 1);
+        this.player.invulnTimer = 0.95;
+        this.damageFlashAlpha = 0.45;
+        this.camera.shakeMag = 2.6;
+        const kInv = 1 / Math.max(0.01, distToPlayer);
+        this.player.vx = dxToPlayer * kInv * 130;
+        this.player.vy = dyToPlayer * kInv * 130;
+        gameAudio.playPlayerHurt();
+        this.pushHud(true);
+
+        if (this.player.hp <= 0) {
+          this.gameState = 'GAME_OVER';
+          this.heldKeys.clear();
+          this.onGameOver();
+          return;
+        }
+      }
+    }
+  }
+
   private updateParticles(dt: number): void {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -812,6 +1712,16 @@ export class RpgEngine {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+    }
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.life += dt;
+      if (ft.life >= ft.maxLife) {
+        this.floatingTexts.splice(i, 1);
+        continue;
+      }
+      ft.y += ft.vy * dt;
     }
   }
 
@@ -845,8 +1755,12 @@ export class RpgEngine {
     const startTy = Math.max(0, Math.floor(viewTopWorld / TILE_SIZE) - 1);
     const endTy = Math.min(MAP_HEIGHT - 1, Math.ceil(viewBottomWorld / TILE_SIZE) + 1);
 
-    // 1. Tilemap Layer (seam-free integer boundary math)
+    // 1. Tilemap Layer (seam-free integer boundary math + smooth high-res tile filtering)
     const scaledTile = TILE_SIZE * zoom;
+    if (this.tileset.isHiResReady()) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+    }
     for (let ty = startTy; ty <= endTy; ty++) {
       const py0 = Math.floor(originY + ty * scaledTile);
       const py1 = Math.floor(originY + (ty + 1) * scaledTile);
@@ -860,10 +1774,11 @@ export class RpgEngine {
         const i = ty * MAP_WIDTH + tx;
         const tileType = this.world.tiles[i] as TileType;
         const variant = this.world.variants[i];
-        const tileCanvas = this.tileset.getTile(tileType, variant, this.elapsedTime);
+        const tileCanvas = this.tileset.getTile(tileType, variant, this.elapsedTime, tx, ty);
         ctx.drawImage(tileCanvas, px0, py0, dw, dh);
       }
     }
+    ctx.imageSmoothingEnabled = false;
 
     // 2. World-space Y-Sorted Props + Player + Particles
     ctx.save();
@@ -883,12 +1798,44 @@ export class RpgEngine {
       }
     }
 
-    // Sort by foot Y coordinate so player walks naturally behind roofs & tree canopies
+    // Sort by foot Y coordinate so player, NPC, slimes, loot, and props occlude naturally
     type RenderItem =
       | { kind: 'prop'; y: number; prop: WorldProp }
+      | { kind: 'slime'; y: number; slime: SlimeEnemy }
+      | { kind: 'loot'; y: number; drop: WorldLootDrop }
+      | { kind: 'npc'; y: number }
       | { kind: 'player'; y: number };
 
     const queue: RenderItem[] = visibleProps.map((prop) => ({ kind: 'prop', y: prop.y, prop }));
+    for (const slime of this.slimes) {
+      if (
+        !slime.dead &&
+        slime.x >= viewLeftWorld - 24 &&
+        slime.x <= viewRightWorld + 24 &&
+        slime.y >= viewTopWorld - 24 &&
+        slime.y <= viewBottomWorld + 24
+      ) {
+        queue.push({ kind: 'slime', y: slime.y, slime });
+      }
+    }
+    for (const drop of this.lootDrops) {
+      if (
+        drop.x >= viewLeftWorld - 16 &&
+        drop.x <= viewRightWorld + 16 &&
+        drop.y >= viewTopWorld - 16 &&
+        drop.y <= viewBottomWorld + 16
+      ) {
+        queue.push({ kind: 'loot', y: drop.y, drop });
+      }
+    }
+    if (
+      this.npc.x >= viewLeftWorld - 32 &&
+      this.npc.x <= viewRightWorld + 32 &&
+      this.npc.y >= viewTopWorld - 32 &&
+      this.npc.y <= viewBottomWorld + 32
+    ) {
+      queue.push({ kind: 'npc', y: this.npc.y });
+    }
     if (this.gameState !== 'TITLE_MENU') {
       queue.push({ kind: 'player', y: this.player.y });
     }
@@ -908,12 +1855,30 @@ export class RpgEngine {
           ctx.fillRect(item.prop.x - 1, item.prop.y - 33 + bob, 2, 2);
           ctx.fillRect(item.prop.x - 1, item.prop.y - 30 + bob, 2, 1);
         }
+      } else if (item.kind === 'slime') {
+        drawSlime(ctx, item.slime, this.player.x, this.player.y, this.elapsedTime);
+      } else if (item.kind === 'loot') {
+        this.drawLootDrop(ctx, item.drop);
+      } else if (item.kind === 'npc') {
+        this.drawNpc(ctx);
+        if (this.npc.attackTimer > 0) {
+          this.drawKatanaSlashFor(
+            ctx,
+            this.npc.x,
+            this.npc.y - 6,
+            this.npc.attackTimer,
+            this.npc.attackAngle,
+            this.npc.attackSwingDir,
+            getWeaponTier(this.npc.weaponLevel).slashColor
+          );
+        }
+        drawNpcThoughtBubble(ctx, this.npc, this.elapsedTime);
       } else {
         this.drawPlayer(ctx);
       }
     }
 
-    // 3. Dust, grass & rune burst particles
+    // 3. Dust, grass, slime splash & rune burst particles
     for (const p of this.particles) {
       const progress = p.life / p.maxLife;
       ctx.globalAlpha = p.alpha * (1 - progress);
@@ -921,6 +1886,21 @@ export class RpgEngine {
       ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
     }
     ctx.globalAlpha = 1;
+
+    // 3b. Floating pixel damage popups
+    if (this.floatingTexts.length > 0) {
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      for (const ft of this.floatingTexts) {
+        const progress = ft.life / ft.maxLife;
+        ctx.globalAlpha = 1 - progress * progress;
+        ctx.fillStyle = '#090d0b';
+        ctx.fillText(ft.text, ft.x + 0.6, ft.y + 0.6);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.globalAlpha = 1;
+    }
 
     // 4. Ambient floating fireflies / pollen motes
     for (const f of this.ambientFireflies) {
@@ -950,8 +1930,161 @@ export class RpgEngine {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, cw, ch);
 
+    if (this.damageFlashAlpha > 0.01) {
+      ctx.fillStyle = `rgba(220, 38, 38, ${this.damageFlashAlpha * 0.35})`;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
     // 6. Render minimap if mounted
     this.renderMinimap();
+  }
+
+  private drawLootDrop(ctx: CanvasRenderingContext2D, drop: WorldLootDrop): void {
+    const hover = drop.z <= 0.1 ? Math.sin(this.elapsedTime * 4.5 + drop.bobPhase) * 1.0 : 0;
+    const drawX = Math.round(drop.x);
+    const drawY = Math.round(drop.y - drop.z - hover);
+
+    // Blink gently before expiring
+    if (drop.life < 6 && Math.floor(drop.life * 8) % 2 === 1) return;
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(10, 18, 12, 0.34)';
+    ctx.fillRect(drawX - 3, Math.round(drop.y) - 1, 6, 2);
+
+    if (drop.type === 'gold') {
+      // Spinning 8-bit gold coin
+      const spin = Math.abs(Math.cos(this.elapsedTime * 5.2 + drop.bobPhase));
+      const w = spin < 0.32 ? 2 : spin < 0.65 ? 4 : 6;
+      const hx = Math.floor(w / 2);
+
+      // Dark outline
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(drawX - hx - 1, drawY - 7, w + 2, 7);
+      // Coin body
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(drawX - hx, drawY - 6, w, 5);
+      // Inner highlight
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(drawX - Math.max(0, hx - 1), drawY - 5, Math.max(1, w - 2), 3);
+      if (w >= 4) {
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(drawX - hx, drawY - 6, 1, 1);
+      }
+    } else {
+      // Faceted Batu Slime crystal
+      ctx.fillStyle = '#064e3b';
+      ctx.fillRect(drawX - 3, drawY - 7, 6, 7);
+      ctx.fillRect(drawX - 2, drawY - 8, 4, 9);
+
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(drawX - 2, drawY - 7, 4, 7);
+      ctx.fillRect(drawX - 3, drawY - 6, 6, 5);
+
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillRect(drawX - 2, drawY - 6, 2, 4);
+
+      ctx.fillStyle = '#ecfdf5';
+      ctx.fillRect(drawX - 1, drawY - 6, 1, 2);
+    }
+  }
+
+  private drawKatanaSlashFor(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    attackTimer: number,
+    baseAngle: number,
+    swingDir: number,
+    trailColor: string
+  ): void {
+    const progress = 1 - attackTimer / 0.16;
+    const arcSpan = 2.3;
+    const startA = baseAngle - (arcSpan * 0.5) * swingDir;
+    const endA = startA + arcSpan * Math.min(1, progress * 1.35) * swingDir;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = 1 - progress * 0.55;
+
+    ctx.strokeStyle = trailColor;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, Math.min(startA, endA), Math.max(startA, endA));
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, Math.min(startA, endA), Math.max(startA, endA));
+    ctx.stroke();
+
+    const bx = Math.cos(endA) * 21;
+    const by = Math.sin(endA) * 21;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(endA) * 7, Math.sin(endA) * 7);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawNpc(ctx: CanvasRenderingContext2D): void {
+    const sheet = this.npcSpriteSheet;
+    const nx = this.npc.x;
+    const ny = this.npc.y;
+
+    ctx.fillStyle = 'rgba(10, 18, 12, 0.36)';
+    ctx.fillRect(Math.round(nx - 5), Math.round(ny - 2), 10, 3);
+
+    const row = sheet.rowMap[this.npc.facing] ?? 0;
+    const col = this.npc.isMoving ? Math.floor(this.npc.animDistance) % sheet.cols : 0;
+
+    const isHiRes = sheet.frameHeight > 64;
+    const drawH = isHiRes ? 24 : 16;
+    const drawW = (sheet.frameWidth / sheet.frameHeight) * drawH;
+    const idleBreath = !this.npc.isMoving ? Math.sin(this.elapsedTime * 3.1 + 1.2) * 0.024 : 0;
+    const blinkHidden =
+      this.npc.invulnTimer > 0 && Math.floor(this.npc.invulnTimer * 18) % 2 === 1;
+
+    if (!blinkHidden) {
+      ctx.save();
+      ctx.translate(nx, ny);
+      ctx.scale(this.npc.squashX - idleBreath, this.npc.squashY + idleBreath);
+      if (isHiRes) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+      }
+      ctx.drawImage(
+        sheet.source,
+        col * sheet.frameWidth,
+        row * sheet.frameHeight,
+        sheet.frameWidth,
+        sheet.frameHeight,
+        -drawW * 0.5,
+        -drawH + 1,
+        drawW,
+        drawH
+      );
+      ctx.restore();
+      ctx.imageSmoothingEnabled = false;
+    }
+
+    // Subtle tiny HP bar when Hana is hurt in battle
+    if (this.npc.hp < this.npc.maxHp) {
+      const bw = 12;
+      ctx.fillStyle = '#090d0b';
+      ctx.fillRect(Math.round(nx - bw / 2 - 1), Math.round(ny - 26), bw + 2, 3);
+      ctx.fillStyle = '#d946ef';
+      ctx.fillRect(
+        Math.round(nx - bw / 2),
+        Math.round(ny - 25),
+        Math.round((bw * this.npc.hp) / this.npc.maxHp),
+        1
+      );
+    }
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D): void {
@@ -983,29 +2116,33 @@ export class RpgEngine {
     const drawH = isHiRes ? 22 : 16;
     const drawW = (sheet.frameWidth / sheet.frameHeight) * drawH;
 
-    // Subtle idle breathing pulse when standing still
+    // Subtle idle breathing pulse when standing still, and blink during i-frames
     const idleBreath = !this.player.isMoving ? Math.sin(this.elapsedTime * 3.2) * 0.025 : 0;
+    const blinkHidden =
+      this.player.invulnTimer > 0 && Math.floor(this.player.invulnTimer * 18) % 2 === 1;
 
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.scale(this.player.squashX - idleBreath, this.player.squashY + idleBreath);
-    if (isHiRes) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
+    if (!blinkHidden) {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.scale(this.player.squashX - idleBreath, this.player.squashY + idleBreath);
+      if (isHiRes) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+      }
+      ctx.drawImage(
+        sheet.source,
+        col * sheet.frameWidth,
+        row * sheet.frameHeight,
+        sheet.frameWidth,
+        sheet.frameHeight,
+        -drawW * 0.5,
+        -drawH + 1,
+        drawW,
+        drawH
+      );
+      ctx.restore();
+      ctx.imageSmoothingEnabled = false;
     }
-    ctx.drawImage(
-      sheet.source,
-      col * sheet.frameWidth,
-      row * sheet.frameHeight,
-      sheet.frameWidth,
-      sheet.frameHeight,
-      -drawW * 0.5,
-      -drawH + 1,
-      drawW,
-      drawH
-    );
-    ctx.restore();
-    ctx.imageSmoothingEnabled = false;
   }
 
   // =========================================================================
@@ -1018,21 +2155,21 @@ export class RpgEngine {
     c.height = MAP_HEIGHT;
     const mctx = c.getContext('2d')!;
     const colorMap: Record<TileType, string> = {
-      [TileType.GRASS]: '#4b8c47',
-      [TileType.MEADOW]: '#5ea455',
-      [TileType.TALL_GRASS]: '#3e7a3b',
-      [TileType.FOREST_FLOOR]: '#2e5930',
-      [TileType.DIRT_PATH]: '#b38b59',
-      [TileType.COBBLESTONE]: '#7a8087',
-      [TileType.SAND]: '#e3c88d',
-      [TileType.WATER]: '#3584b8',
-      [TileType.DEEP_WATER]: '#225f91',
+      [TileType.GRASS]: '#648552',
+      [TileType.MEADOW]: '#72945d',
+      [TileType.TALL_GRASS]: '#4e7041',
+      [TileType.FOREST_FLOOR]: '#3d5938',
+      [TileType.DIRT_PATH]: '#b58756',
+      [TileType.COBBLESTONE]: '#78808a',
+      [TileType.SAND]: '#d6be8b',
+      [TileType.WATER]: '#5aa8bd',
+      [TileType.DEEP_WATER]: '#326f8f',
       [TileType.WOOD_BRIDGE]: '#8f5d34',
-      [TileType.STONE_RUIN]: '#8d948e',
-      [TileType.CLIFF_ROCK]: '#3b3e45',
-      [TileType.ROYAL_PAVING]: '#d4cec0',
-      [TileType.ROYAL_CARPET]: '#9e1f2d',
-      [TileType.STONE_BRIDGE]: '#a19d94',
+      [TileType.STONE_RUIN]: '#768276',
+      [TileType.CLIFF_ROCK]: '#41464f',
+      [TileType.ROYAL_PAVING]: '#dfd9cc',
+      [TileType.ROYAL_CARPET]: '#962230',
+      [TileType.STONE_BRIDGE]: '#9fa4ad',
     };
 
     for (let y = 0; y < MAP_HEIGHT; y++) {
@@ -1065,7 +2202,23 @@ export class RpgEngine {
       } else if (prop.type === PropType.RUNE_OBELISK) {
         mctx.fillStyle = prop.activated ? '#34d399' : '#38bdf8';
         mctx.fillRect(Math.round(prop.x * scaleX) - 1, Math.round(prop.y * scaleY) - 1, 3, 3);
+      } else if (prop.type === PropType.HOSPITAL) {
+        mctx.fillStyle = '#ef4444';
+        mctx.fillRect(Math.round(prop.x * scaleX) - 2, Math.round(prop.y * scaleY) - 2, 4, 3);
+      } else if (prop.type === PropType.BLACKSMITH) {
+        mctx.fillStyle = '#fb923c';
+        mctx.fillRect(Math.round(prop.x * scaleX) - 2, Math.round(prop.y * scaleY) - 2, 4, 3);
+      } else if (prop.type === PropType.ITEM_SHOP) {
+        mctx.fillStyle = '#34d399';
+        mctx.fillRect(Math.round(prop.x * scaleX) - 2, Math.round(prop.y * scaleY) - 2, 4, 3);
       }
+    }
+
+    // Draw live Slimes in top-left forest on minimap
+    for (const slime of this.slimes) {
+      if (slime.dead) continue;
+      mctx.fillStyle = slime.variant === 'king' ? '#c084fc' : '#f87171';
+      mctx.fillRect(Math.round(slime.x * scaleX) - 1, Math.round(slime.y * scaleY) - 1, 2, 2);
     }
 
     // Draw viewport frame
@@ -1077,6 +2230,14 @@ export class RpgEngine {
     mctx.strokeStyle = 'rgba(244, 241, 232, 0.55)';
     mctx.lineWidth = 1;
     mctx.strokeRect(vx, vy, vw, vh);
+
+    // Draw Hana autonomous NPC marker on minimap
+    const nx = this.npc.x * scaleX;
+    const ny = this.npc.y * scaleY;
+    mctx.fillStyle = '#111827';
+    mctx.fillRect(nx - 2, ny - 2, 4, 4);
+    mctx.fillStyle = '#e879f9';
+    mctx.fillRect(nx - 1, ny - 1, 2.5, 2.5);
 
     // Draw Player marker
     const px = this.player.x * scaleX;
@@ -1118,12 +2279,16 @@ export class RpgEngine {
     const tileY = Math.floor(this.player.y / TILE_SIZE);
     const regionName = getRegionName(tileX, tileY);
     const staminaInt = Math.round(this.player.stamina);
-    const prompt = this.nearestInteractable?.interactTitle ?? null;
+    const prompt = this.nearestNpc
+      ? 'Bicara dengan Hana'
+      : this.nearestInteractable?.interactTitle ?? null;
+    const npcBrainLabel = getNpcBrainLabel(this.npc);
 
     const signature = [
       regionName,
       tileX,
       tileY,
+      this.player.hp,
       staminaInt,
       this.player.isSprinting ? 1 : 0,
       this.player.facing,
@@ -1132,7 +2297,18 @@ export class RpgEngine {
       this.settings.moveSpeedScale,
       prompt ?? '',
       this.dialogue ? `${this.dialogue.title}:${this.dialogue.lineIndex}` : '',
+      this.activeFacility ?? '',
       this.activatedRuneIds.size,
+      this.slimesDefeated,
+      this.gold,
+      this.inventoryCounts.slime_stone,
+      this.inventoryCounts.slime_potion,
+      this.inventoryCounts.great_potion,
+      this.npc.hp,
+      this.npc.slimesDefeated,
+      this.npc.behaviorMode,
+      this.npc.weaponLevel,
+      npcBrainLabel,
       this.spriteSheet.isCustom ? this.spriteSheet.label : '',
     ].join('|');
 
@@ -1144,6 +2320,8 @@ export class RpgEngine {
       regionName,
       tileX,
       tileY,
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
       stamina: staminaInt,
       isSprinting: this.player.isSprinting,
       facing: this.player.facing,
@@ -1152,9 +2330,59 @@ export class RpgEngine {
       moveSpeedScale: this.settings.moveSpeedScale,
       interactPrompt: prompt,
       dialogue: this.dialogue,
+      activeFacility: this.activeFacility,
       activatedRunes: this.activatedRuneIds.size,
       totalRunes: this.world.totalRunes,
+      slimesDefeated: this.slimesDefeated,
+      gold: this.gold,
+      inventory: this.buildInventorySnapshot(),
       customSpriteName: this.spriteSheet.isCustom ? this.spriteSheet.label : null,
+      npcStatus: {
+        name: this.npc.name,
+        brainLabel: npcBrainLabel,
+        hp: this.npc.hp,
+        maxHp: this.npc.maxHp,
+        slimesDefeated: this.npc.slimesDefeated,
+        behaviorMode: this.npc.behaviorMode,
+        weaponLevel: this.npc.weaponLevel,
+        weaponName: this.npc.weaponName,
+        weaponDamage: this.npc.weaponDamage,
+      },
     });
+  }
+
+  private buildInventorySnapshot(): InventoryItem[] {
+    const items: InventoryItem[] = [];
+    if (this.inventoryCounts.slime_stone > 0) {
+      items.push({
+        id: 'slime_stone',
+        name: 'Batu Slime',
+        category: 'Material Monster · Drop Slime',
+        description:
+          'Kristal kenyal berkilau yang terjatuh saat Slime dikalahkan. Bisa dirakit jadi Ramuan, dipakai menempa senjata di Blacksmith, atau dijual di Toko Item.',
+        quantity: this.inventoryCounts.slime_stone,
+      });
+    }
+    if (this.inventoryCounts.slime_potion > 0) {
+      items.push({
+        id: 'slime_potion',
+        name: 'Ramuan Slime',
+        category: 'Konsumsi · Pulihkan 3 HP',
+        description:
+          'Ramuan penyembuh dasar. Bisa diminum sendiri atau diberikan ke Hana untuk memulihkan 3 HP.',
+        quantity: this.inventoryCounts.slime_potion,
+      });
+    }
+    if (this.inventoryCounts.great_potion > 0) {
+      items.push({
+        id: 'great_potion',
+        name: 'Ramuan Agung',
+        category: 'Konsumsi · Pulihkan HP Penuh',
+        description:
+          'Ramuan istimewa dari Toko Item yang langsung memulihkan seluruh HP Penjelajah atau Hana.',
+        quantity: this.inventoryCounts.great_potion,
+      });
+    }
+    return items;
   }
 }

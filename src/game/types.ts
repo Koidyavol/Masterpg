@@ -1,4 +1,12 @@
-export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED';
+export type GameState =
+  | 'TITLE_MENU'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'INVENTORY'
+  | 'FACILITY'
+  | 'GAME_OVER';
+
+export type FacilityType = 'hospital' | 'blacksmith' | 'item_shop';
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
 
@@ -44,6 +52,9 @@ export enum PropType {
   ROYAL_FOUNTAIN = 'royal_fountain',
   ROYAL_GUARD = 'royal_guard',
   MARKET_STALL = 'market_stall',
+  HOSPITAL = 'hospital',
+  BLACKSMITH = 'blacksmith',
+  ITEM_SHOP = 'item_shop',
 }
 
 export interface WorldProp {
@@ -66,12 +77,20 @@ export interface WorldProp {
   variant?: number;
   /** Whether rune obelisk has been activated */
   activated?: boolean;
+  /** Optional interactive building facility */
+  facility?: FacilityType;
+}
+
+export interface DialogueChoice {
+  id: string;
+  label: string;
 }
 
 export interface DialogueData {
   title: string;
   lines: string[];
   lineIndex: number;
+  choices?: DialogueChoice[];
 }
 
 export interface SpriteSheetData {
@@ -86,10 +105,123 @@ export interface SpriteSheetData {
   label: string;
 }
 
+export type SlimeVariant = 'green' | 'blue' | 'king';
+
+export interface SlimeEnemy {
+  id: string;
+  variant: SlimeVariant;
+  spawnX: number;
+  spawnY: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  state: 'patrol' | 'chase' | 'windup' | 'lunge';
+  stateTimer: number;
+  hopPhase: number;
+  patrolAngle: number;
+  lungeDirX: number;
+  lungeDirY: number;
+  hitFlashTimer: number;
+  dead: boolean;
+  respawnTimer: number;
+}
+
+export type LootDropType = 'gold' | 'slime_stone';
+
+export interface WorldLootDrop {
+  id: string;
+  type: LootDropType;
+  amount: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  pickupDelay: number;
+  bobPhase: number;
+  life: number;
+}
+
+export type InventoryItemId = 'slime_stone' | 'slime_potion' | 'great_potion';
+
+export interface InventoryItem {
+  id: InventoryItemId;
+  name: string;
+  category: string;
+  description: string;
+  quantity: number;
+}
+
+export type NpcBehaviorMode = 'autonomous' | 'companion';
+
+export type NpcBrainState =
+  | 'explore'
+  | 'hunt_slime'
+  | 'loot'
+  | 'rest'
+  | 'seek_hospital'
+  | 'follow_player'
+  | 'chat';
+
+export interface NpcCompanion {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: Direction;
+  animDistance: number;
+  lastStepIndex: number;
+  isMoving: boolean;
+  isSprinting: boolean;
+  hp: number;
+  maxHp: number;
+  weaponLevel: number;
+  weaponName: string;
+  weaponDamage: number;
+  invulnTimer: number;
+  dashTimer: number;
+  dashCooldown: number;
+  dashDirX: number;
+  dashDirY: number;
+  attackTimer: number;
+  attackCooldown: number;
+  attackAngle: number;
+  attackSwingDir: number;
+  attackHitIds: Set<string>;
+  squashX: number;
+  squashY: number;
+  behaviorMode: NpcBehaviorMode;
+  brainState: NpcBrainState;
+  brainTimer: number;
+  restRegenTimer: number;
+  stuckTimer: number;
+  lastCheckX: number;
+  lastCheckY: number;
+  currentGoalLabel: string;
+  thoughtText: string | null;
+  thoughtTimer: number;
+  thoughtCooldown: number;
+  waypoints: Array<{ x: number; y: number; label: string }>;
+  targetSlimeId: string | null;
+  targetLootId: string | null;
+  slimesDefeated: number;
+  gold: number;
+  stones: number;
+}
+
 export interface HudSnapshot {
   regionName: string;
   tileX: number;
   tileY: number;
+  hp: number;
+  maxHp: number;
   stamina: number;
   isSprinting: boolean;
   facing: Direction;
@@ -98,9 +230,24 @@ export interface HudSnapshot {
   moveSpeedScale: number;
   interactPrompt: string | null;
   dialogue: DialogueData | null;
+  activeFacility: FacilityType | null;
   activatedRunes: number;
   totalRunes: number;
+  slimesDefeated: number;
+  gold: number;
+  inventory: InventoryItem[];
   customSpriteName: string | null;
+  npcStatus: {
+    name: string;
+    brainLabel: string;
+    hp: number;
+    maxHp: number;
+    slimesDefeated: number;
+    behaviorMode: NpcBehaviorMode;
+    weaponLevel: number;
+    weaponName: string;
+    weaponDamage: number;
+  };
 }
 
 export interface EngineSettings {
