@@ -672,6 +672,22 @@ export function generateOpenWorld(): WorldData {
     markOccupied(px, py, 1, 1);
   });
 
+  // 8. Highland Camp Headquarters, firepit, and supply crates
+  addProp(
+    'party_base_hq',
+    PropType.COTTAGE,
+    88,
+    87,
+    { offsetX: -19, offsetY: -22, width: 38, height: 22 },
+    'Masuk Markas Pasukan',
+    [
+      'Markas kelompok petualang. Simpan hasil buruan, tingkatkan fasilitas, dan pulihkan seluruh anggota.',
+      'Peningkatan markas memperluas kapasitas pasukan hingga 10 anggota.',
+    ],
+    'base'
+  );
+  markOccupied(86, 84, 5, 4);
+
   // 8. Highland Campfire & Crates
   addProp(
     'camp_fire_main',
