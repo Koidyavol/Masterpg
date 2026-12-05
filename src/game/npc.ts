@@ -72,7 +72,7 @@ export function createAutonomousNpc(): NpcCompanion {
     attackHitIds: new Set<string>(),
     squashX: 1,
     squashY: 1,
-    behaviorMode: 'autonomous',
+    behaviorMode: 'companion',
     brainState: 'explore',
     brainTimer: 1.8,
     restRegenTimer: 0,
