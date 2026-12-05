@@ -38,6 +38,7 @@ export interface NpcUpdateContext {
   onAttackSlash: (angle: number) => void;
   onHitSlime: (slime: SlimeEnemy, dx: number, dy: number, dist: number, damage: number, angle: number) => void;
   onCollectLoot: (drop: WorldLootDrop) => void;
+  onDeliverLoot: (npc: NpcCompanion) => void;
   onHealEffect: (x: number, y: number, text: string) => void;
   onDashDust: (x: number, y: number) => void;
 }
@@ -57,6 +58,10 @@ export function createAutonomousNpc(): NpcCompanion {
     isSprinting: false,
     hp: 6,
     maxHp: 6,
+    level: 1,
+    xp: 0,
+    xpToNext: 100,
+    inventoryCapacity: 20,
     weaponLevel: 1,
     weaponName: 'Katana Besi',
     weaponDamage: 1,
@@ -72,7 +77,7 @@ export function createAutonomousNpc(): NpcCompanion {
     attackHitIds: new Set<string>(),
     squashX: 1,
     squashY: 1,
-    behaviorMode: 'companion',
+    behaviorMode: 'autonomous',
     brainState: 'explore',
     brainTimer: 1.8,
     restRegenTimer: 0,
@@ -102,6 +107,8 @@ export function getNpcBrainLabel(npc: NpcCompanion): string {
       return 'Memulihkan Diri';
     case 'seek_hospital':
       return 'Menuju Rumah Sakit';
+    case 'return_loot':
+      return 'Mengantar Hasil';
     case 'follow_player':
       return 'Mengikuti Pemain';
     case 'chat':
@@ -117,6 +124,29 @@ export function setNpcThought(npc: NpcCompanion, text: string, duration = 2.1, f
   npc.thoughtText = text;
   npc.thoughtTimer = duration;
   npc.thoughtCooldown = 2.6;
+}
+
+export function awardNpcExperience(npc: NpcCompanion, amount: number): void {
+  if (amount <= 0) return;
+  npc.xp += amount;
+  let leveledUp = false;
+
+  while (npc.xp >= npc.xpToNext) {
+    npc.xp -= npc.xpToNext;
+    npc.level += 1;
+    npc.xpToNext = 100 + (npc.level - 1) * 50;
+    npc.maxHp += 1;
+    npc.hp = Math.min(npc.maxHp, npc.hp + 2);
+    if (npc.level % 3 === 0) npc.weaponDamage += 1;
+    leveledUp = true;
+  }
+
+  setNpcThought(
+    npc,
+    leveledUp ? `NAIK LEVEL! Lv.${npc.level}` : `+${amount} EXP`,
+    leveledUp ? 2.8 : 1.8,
+    true
+  );
 }
 
 function tileToWorld(tx: number, ty: number): { x: number; y: number } {
@@ -325,7 +355,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
 
   // 2. Brain Decision Selection
   let nearestSlime: SlimeEnemy | null = null;
-  let nearestSlimeDist = npc.behaviorMode === 'companion' ? 145 : 135;
+  let nearestSlimeDist = 135;
   for (const slime of slimes) {
     if (slime.dead) continue;
     const d = Math.hypot(slime.x - npc.x, slime.y - npc.y);
@@ -350,6 +380,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
 
   // Choose next brain state based on needs & surroundings
   let nextState: NpcBrainState = npc.brainState;
+  const inventoryFull = npc.gold + npc.stones >= npc.inventoryCapacity;
   if (npc.hp <= 2) {
     if (nearestSlime && nearestSlimeDist < 48) {
       nextState = 'rest';
@@ -358,14 +389,14 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
     }
   } else if (npc.brainState === 'seek_hospital' && npc.hp < npc.maxHp) {
     nextState = 'seek_hospital';
+  } else if (npc.brainState === 'return_loot' || inventoryFull) {
+    nextState = 'return_loot';
   } else if (nearestSlime) {
     nextState = 'hunt_slime';
     npc.targetSlimeId = nearestSlime.id;
   } else if (nearestLoot) {
     nextState = 'loot';
     npc.targetLootId = nearestLoot.id;
-  } else if (npc.behaviorMode === 'companion' && distToPlayer > 34) {
-    nextState = 'follow_player';
   } else {
     nextState = 'explore';
   }
@@ -383,6 +414,10 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
       setNpcThought(npc, 'Ke Rumah Sakit dulu...', 2.4, true);
     } else if (nextState === 'loot') {
       setNpcThought(npc, 'Ada jarahan!');
+    } else if (nextState === 'return_loot') {
+      npc.waypoints = [];
+      npc.brainTimer = 0;
+      setNpcThought(npc, 'Tas penuh! Aku antar hasilnya.', 2.5, true);
     }
   }
 
@@ -401,7 +436,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
       npc.waypoints = [];
       ctx.onHealEffect(npc.x, npc.y - 14, 'Pulih Penuh!');
       setNpcThought(npc, 'Sudah sehat lagi!', 2.3, true);
-      npc.brainState = npc.behaviorMode === 'companion' ? 'follow_player' : 'explore';
+      npc.brainState = 'explore';
     } else {
       if (npc.waypoints.length === 0) {
         npc.waypoints = buildWaypointsTo(npc.x, npc.y, 53, 80, 'Rumah Sakit');
@@ -436,7 +471,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
     }
 
     if (npc.hp >= npc.maxHp - 1) {
-      npc.brainState = npc.behaviorMode === 'companion' ? 'follow_player' : 'explore';
+      npc.brainState = 'explore';
       setNpcThought(npc, 'Siap tempur lagi!');
     }
   } else if (npc.brainState === 'hunt_slime' && nearestSlime) {
@@ -491,6 +526,37 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
     updateFacingFromVector(npc, npc.vx, npc.vy);
     if (Math.hypot(nearestLoot.x - npc.x, nearestLoot.y - npc.y) < 11) {
       ctx.onCollectLoot(nearestLoot);
+    }
+  } else if (npc.brainState === 'return_loot') {
+    npc.isSprinting = true;
+    if (distToPlayer <= 28) {
+      npc.vx *= Math.exp(-18 * dt);
+      npc.vy *= Math.exp(-18 * dt);
+      ctx.onDeliverLoot(npc);
+      npc.brainState = 'explore';
+      npc.waypoints = [];
+      npc.brainTimer = 1.2;
+    } else {
+      npc.brainTimer -= dt;
+      if (npc.waypoints.length === 0 || npc.brainTimer <= 0) {
+        npc.waypoints = buildWaypointsTo(
+          npc.x,
+          npc.y,
+          Math.floor(ctx.playerX / TILE_SIZE),
+          Math.floor(ctx.playerY / TILE_SIZE),
+          'Pemain'
+        );
+        npc.brainTimer = 1.1;
+      }
+      const waypoint = npc.waypoints[0];
+      if (waypoint) {
+        if (Math.hypot(waypoint.x - npc.x, waypoint.y - npc.y) < 16) {
+          npc.waypoints.shift();
+        } else {
+          movedDist = moveNpcWithSteering(npc, waypoint.x, waypoint.y, 96, dt, collidesAt);
+          updateFacingFromVector(npc, npc.vx, npc.vy);
+        }
+      }
     }
   } else if (npc.brainState === 'follow_player') {
     npc.isSprinting = distToPlayer > 110;
@@ -623,32 +689,23 @@ export function drawNpcThoughtBubble(
 }
 
 export function buildNpcDialogue(npc: NpcCompanion): DialogueData {
-  const modeText =
-    npc.behaviorMode === 'companion' ? 'Menemanimu Bertarung' : 'Jelajah Mandiri';
+  const carried = npc.gold + npc.stones;
   const lines = [
-    `Aku Hana! Sekarang aku sedang dalam mode "${modeText}" (${getNpcBrainLabel(npc)}).`,
-    `Catatanku sejauh ini: ${npc.slimesDefeated} Slime dikalahkan · ${npc.gold} Emas · ${npc.stones} Batu Slime (HP ${npc.hp}/${npc.maxHp}).`,
+    `Aku ${npc.name}. Aku menjelajah dan berburu dengan caraku sendiri: ${getNpcBrainLabel(npc)}.`,
+    `Level ${npc.level} · EXP ${npc.xp}/${npc.xpToNext} · HP ${npc.hp}/${npc.maxHp} · ${npc.slimesDefeated} Slime dikalahkan.`,
+    `Inventori ${carried}/${npc.inventoryCapacity}: ${npc.gold} Emas dan ${npc.stones} Batu Slime. Kalau penuh, aku akan mengantarkannya kepadamu.`,
   ];
 
-  const choices = [
-    {
-      id: npc.behaviorMode === 'companion' ? 'npc_roam' : 'npc_follow',
-      label:
-        npc.behaviorMode === 'companion'
-          ? 'Biarkan Jelajah Sendiri'
-          : 'Ajak Ikut Bertarung',
-    },
-  ];
-
+  const choices: NonNullable<DialogueData['choices']> = [];
   if (npc.gold > 0 || npc.stones > 0) {
     choices.push({
       id: 'npc_share_loot',
-      label: `Minta Hasil Buruan (${npc.gold} Emas, ${npc.stones} Batu)`,
+      label: `Ambil hasil buruan (${npc.gold} Emas, ${npc.stones} Batu)`,
     });
   }
 
   return {
-    title: 'Hana · Ronin Pengelana',
+    title: `${npc.name} · Petualang Mandiri`,
     lines,
     lineIndex: 0,
     choices,
