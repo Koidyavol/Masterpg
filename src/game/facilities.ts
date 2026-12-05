@@ -63,6 +63,27 @@ export function getWeaponTier(level: number): WeaponTier {
   return WEAPON_TIERS[clamped - 1];
 }
 
+export interface ArmorTier {
+  level: number;
+  name: string;
+  defense: number;
+  hpBonus: number;
+  goldCost: number;
+  stoneCost: number;
+}
+
+export const ARMOR_TIERS: ArmorTier[] = [
+  { level: 0, name: 'Pakaian Tempur', defense: 0, hpBonus: 0, goldCost: 0, stoneCost: 0 },
+  { level: 1, name: 'Zirah Kulit', defense: 0.15, hpBonus: 2, goldCost: 20, stoneCost: 3 },
+  { level: 2, name: 'Zirah Baja', defense: 0.3, hpBonus: 4, goldCost: 45, stoneCost: 7 },
+  { level: 3, name: 'Zirah Eldoria', defense: 0.45, hpBonus: 7, goldCost: 85, stoneCost: 12 },
+];
+
+export function getArmorTier(level: number): ArmorTier {
+  const clamped = Math.max(0, Math.min(ARMOR_TIERS.length - 1, level));
+  return ARMOR_TIERS[clamped];
+}
+
 export interface ShopPotionOffer {
   id: Extract<InventoryItemId, 'slime_potion' | 'great_potion'>;
   name: string;
