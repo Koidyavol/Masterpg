@@ -89,13 +89,13 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClo
               Gunakan emas hasil berburu monster untuk memanggil anggota baru. Setiap petarung memiliki kelas, HP, dan kekuatan serangan berbeda. Mereka akan mengikuti Tuan, melawan slime, serta mengumpulkan hasil buruan untuk tim.
             </p>
             <div className="grid grid-cols-2 gap-2 mt-4">
-              <button type="button" disabled={gold < 80 || freeSlots < 1} onClick={() => pull(1)} className="rounded-md py-3 px-2 bg-[#a36e22] hover:bg-[#c18b35] disabled:bg-[#303a32] disabled:text-[#77857a] text-[#fff5d6] font-pixel text-xs shadow-[0_3px_0_#684516] disabled:shadow-none">
+              <button type="button" disabled={gold < 50 || freeSlots < 1} onClick={() => pull(1)} className="rounded-md py-3 px-2 bg-[#a36e22] hover:bg-[#c18b35] disabled:bg-[#303a32] disabled:text-[#77857a] text-[#fff5d6] font-pixel text-xs shadow-[0_3px_0_#684516] disabled:shadow-none">
                 Rekrut 1x
-                <span className="block mt-1 font-mono-tabular text-[11px]">80 Emas</span>
+                <span className="block mt-1 font-mono-tabular text-[11px]">50 Emas</span>
               </button>
-              <button type="button" disabled={gold < 350 || freeSlots < 5} onClick={() => pull(5)} className="rounded-md py-3 px-2 bg-[#6842a0] hover:bg-[#8055bb] disabled:bg-[#303a32] disabled:text-[#77857a] text-white font-pixel text-xs shadow-[0_3px_0_#402764] disabled:shadow-none">
+              <button type="button" disabled={gold < 225 || freeSlots < 5} onClick={() => pull(5)} className="rounded-md py-3 px-2 bg-[#6842a0] hover:bg-[#8055bb] disabled:bg-[#303a32] disabled:text-[#77857a] text-white font-pixel text-xs shadow-[0_3px_0_#402764] disabled:shadow-none">
                 Rekrut 5x
-                <span className="block mt-1 font-mono-tabular text-[11px]">350 Emas</span>
+                <span className="block mt-1 font-mono-tabular text-[11px]">225 Emas</span>
               </button>
             </div>
             {message && <p className="mt-3 text-xs text-center text-[#fbbf24]">{message}</p>}
