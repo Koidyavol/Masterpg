@@ -2,8 +2,8 @@ import { SlimeEnemy, SlimeVariant } from './types';
 import { MAP_WIDTH, TILE_SIZE, WorldData } from './worldMap';
 
 /**
- * Spawns 12 Slimes across the top-left region (Hutan Rimbun: x 8..44, y 8..42),
- * nudging them onto walkable ground away from solid tiles and tree trunks.
+ * Spawns Slimes across the Forest, Ancient Ruins, Sunlit Meadow, and Highland Ridge,
+ * nudging each one onto walkable ground away from solid tiles and tree trunks.
  */
 export function createTopLeftSlimes(world: WorldData): SlimeEnemy[] {
   const candidates: Array<{ tx: number; ty: number; variant: SlimeVariant }> = [
