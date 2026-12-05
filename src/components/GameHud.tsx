@@ -8,6 +8,7 @@ import {
   Swords,
   Volume2,
   VolumeX,
+  Users,
 } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
 
@@ -17,11 +18,13 @@ interface GameHudProps {
   onToggleMute: () => void;
   onOpenPause: () => void;
   onOpenInventory: () => void;
+  onOpenRecruit: () => void;
   onBindMinimap: (canvas: HTMLCanvasElement | null) => void;
   onAdvanceDialogue: () => void;
   onSelectDialogueChoice: (choiceId: string) => void;
   onTouchMove: (x: number, y: number) => void;
   onTouchDash: () => void;
+  onTouchAttack: () => void;
   onTouchInteract: () => void;
 }
 
@@ -31,11 +34,13 @@ export function GameHud({
   onToggleMute,
   onOpenPause,
   onOpenInventory,
+  onOpenRecruit,
   onBindMinimap,
   onAdvanceDialogue,
   onSelectDialogueChoice,
   onTouchMove,
   onTouchDash,
+  onTouchAttack,
   onTouchInteract,
 }: GameHudProps) {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
@@ -125,7 +130,7 @@ export function GameHud({
           </div>
 
           <div className="mt-1.5 text-[11px] text-[#96a69a] font-mono-tabular">
-            I Tas · E Interaksi · {cameraLabel} {hud.zoom.toFixed(1)}x
+            J Serang · I Tas · E Interaksi · {cameraLabel} {hud.zoom.toFixed(1)}x
           </div>
 
           <div className="mt-1 text-[11px] text-[#e9d5ff] font-mono-tabular truncate">
@@ -152,6 +157,15 @@ export function GameHud({
             >
               <Backpack className="w-4 h-4 text-[#6ee7b7]" />
               <span className="hidden sm:inline">Tas (I)</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRecruit}
+              title="Kelola pasukan & rekrut anggota"
+              className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-md bg-[#111915]/92 border border-[#3a4d3f] text-[#f4f1e8] hover:bg-[#1b2721] hover:border-[#62836a] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Users className="w-4 h-4 text-[#6ee7b7]" />
+              <span className="hidden sm:inline">Pasukan</span>
             </button>
             <button
               type="button"
@@ -298,6 +312,13 @@ export function GameHud({
               className="w-14 h-14 rounded-md bg-[#223027]/90 border border-[#4d6152] text-[#f4f1e8] font-pixel text-xs active:bg-[#d4a74a] active:text-[#111915]"
             >
               Cek
+            </button>
+            <button
+              type="button"
+              onClick={onTouchAttack}
+              className="w-14 h-14 rounded-md bg-[#9f3b42]/95 border border-[#f87171]/70 text-white font-pixel text-[10px] font-bold active:scale-95"
+            >
+              Serang
             </button>
             <button
               type="button"
