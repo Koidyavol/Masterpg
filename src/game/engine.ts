@@ -1439,17 +1439,18 @@ export class RpgEngine {
 
   public healAtHospital(): boolean {
     const allies = [this.npc, ...this.recruits];
-    const anyoneNeeds = allies.some((ally) => ally.hp < ally.maxHp) || this.player.hp < this.player.maxHp;
-    if (!anyoneNeeds) return false;
+    const playerNeeds = this.player.hp < this.player.maxHp;
+    const woundedAllies = allies.filter((ally) => ally.hp < ally.maxHp);
+    if (!playerNeeds && woundedAllies.length === 0) return false;
 
-    for (const ally of allies) ally.hp = ally.maxHp;
+    for (const ally of woundedAllies) ally.hp = ally.maxHp;
     this.player.hp = this.player.maxHp;
     gameAudio.playHealOrCraft();
-    setNpcThought(this.npc, 'Tubuh terasa segar lagi!', 2.4, true);
+    for (const ally of woundedAllies) setNpcThought(ally, 'Tubuh terasa segar lagi!', 2.4, true);
 
     const targets = [
-      { x: this.player.x, y: this.player.y, show: this.player.hp === this.player.maxHp },
-      ...allies.map((ally) => ({ x: ally.x, y: ally.y, show: true })),
+      { x: this.player.x, y: this.player.y, show: playerNeeds },
+      ...woundedAllies.map((ally) => ({ x: ally.x, y: ally.y, show: true })),
     ];
     for (const t of targets) {
       if (!t.show) continue;
