@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BaseModal } from './components/BaseModal';
 import { FacilityModal } from './components/FacilityModal';
 import { GameHud } from './components/GameHud';
 import { InventoryModal } from './components/InventoryModal';
@@ -37,9 +38,14 @@ const INITIAL_HUD: HudSnapshot = {
   gold: 0,
   inventory: [],
   companions: [
-    { id: 'npc_hana', name: 'Hana', rarity: 'Common', role: 'Ksatria', hp: 6, maxHp: 6, level: 1, xp: 0, xpToNext: 100, gold: 0, stones: 0, inventoryCapacity: 20, weaponName: 'Katana Besi', weaponDamage: 1, slimesDefeated: 0 },
+    { id: 'npc_hana', name: 'Hana', rarity: 'Common', role: 'Ksatria', hp: 6, maxHp: 6, level: 1, xp: 0, xpToNext: 100, gold: 0, stones: 0, inventoryCapacity: 20, weaponName: 'Katana Besi', weaponDamage: 1, slimesDefeated: 0, commandMode: 'autonomous', armorLevel: 0, armorName: 'Pakaian Tempur' },
   ],
   maxCompanions: 6,
+  baseLevel: 1,
+  baseStorageGold: 0,
+  baseStorageStones: 0,
+  baseUpgradeGoldCost: 120,
+  baseUpgradeStoneCost: 12,
   customSpriteName: null,
   npcStatus: {
     name: 'Hana',
@@ -151,6 +157,18 @@ export default function App() {
     return engineRef.current?.recruitGacha(count) ?? [];
   }, []);
 
+  const handleSetCommand = useCallback((memberId: string, mode: import('./game/types').NpcCommandMode) => {
+    engineRef.current?.setCompanionCommand(memberId, mode);
+  }, []);
+
+  const handleUpgradeCompanionWeapon = useCallback((memberId: string) => {
+    engineRef.current?.upgradeCompanionWeapon(memberId);
+  }, []);
+
+  const handleUpgradeCompanionArmor = useCallback((memberId: string) => {
+    engineRef.current?.upgradeCompanionArmor(memberId);
+  }, []);
+
   const handleCloseRecruit = useCallback(() => {
     gameAudio.playUiClick();
     setGameState('PLAYING');
@@ -257,7 +275,7 @@ export default function App() {
         </div>
       )}
 
-      {gameState === 'FACILITY' && hud.activeFacility && (
+      {gameState === 'FACILITY' && hud.activeFacility && hud.activeFacility !== 'base' && (
         <FacilityModal
           facility={hud.activeFacility}
           gold={hud.gold}
@@ -268,8 +286,29 @@ export default function App() {
           inventory={hud.inventory}
           onHealHospital={() => engineRef.current?.healAtHospital()}
           onUpgradeWeapon={() => engineRef.current?.upgradeNpcWeapon()}
+          onUpgradeCompanionWeapon={handleUpgradeCompanionWeapon}
+          onUpgradeCompanionArmor={handleUpgradeCompanionArmor}
           onBuyPotion={(id) => engineRef.current?.buyShopItem(id)}
           onSellSlimeStone={(qty) => engineRef.current?.sellSlimeStone(qty)}
+          onClose={() => engineRef.current?.closeFacility()}
+        />
+      )}
+
+      {gameState === 'FACILITY' && hud.activeFacility === 'base' && (
+        <BaseModal
+          gold={hud.gold}
+          stones={hud.inventory.find((item) => item.id === 'slime_stone')?.quantity ?? 0}
+          baseLevel={hud.baseLevel}
+          baseStorageGold={hud.baseStorageGold}
+          baseStorageStones={hud.baseStorageStones}
+          baseUpgradeGoldCost={hud.baseUpgradeGoldCost}
+          baseUpgradeStoneCost={hud.baseUpgradeStoneCost}
+          memberCount={hud.companions.length}
+          maxCompanions={hud.maxCompanions}
+          onDeposit={() => engineRef.current?.depositBaseResources()}
+          onWithdraw={() => engineRef.current?.withdrawBaseResources()}
+          onUpgrade={() => engineRef.current?.upgradeBase()}
+          onRest={() => engineRef.current?.restAtBase()}
           onClose={() => engineRef.current?.closeFacility()}
         />
       )}
@@ -280,6 +319,7 @@ export default function App() {
           companions={hud.companions}
           maxCompanions={hud.maxCompanions}
           onRecruit={handleRecruit}
+          onSetCommand={handleSetCommand}
           onClose={handleCloseRecruit}
         />
       )}
