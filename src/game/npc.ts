@@ -366,7 +366,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
 
   // 2. Brain Decision Selection
   let nearestSlime: SlimeEnemy | null = null;
-  let nearestSlimeDist = npc.commandMode === 'hunt' ? 280 : npc.commandMode === 'guard' ? 150 : 135;
+  let nearestSlimeDist = npc.commandMode === 'hunt' ? 280 : npc.commandMode === 'guard' ? 150 : npc.role === 'Pemburu' ? 190 : npc.role === 'Penjaga' ? 120 : 135;
   for (const slime of slimes) {
     if (slime.dead) continue;
     const d = Math.hypot(slime.x - npc.x, slime.y - npc.y);
@@ -543,7 +543,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
       if (npc.attackCooldown <= 0) {
         npc.attackAngle = aimAngle;
         npc.attackTimer = 0.16;
-        npc.attackCooldown = 0.42;
+        npc.attackCooldown = npc.role === 'Ronin' ? 0.32 : npc.role === 'Pemburu' ? 0.38 : 0.42;
         npc.attackSwingDir = npc.attackSwingDir === 1 ? -1 : 1;
         npc.attackHitIds.clear();
         npc.vx += Math.cos(aimAngle) * 42;
