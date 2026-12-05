@@ -201,7 +201,7 @@ export default function App() {
   }, []);
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#0e1512]">
+    <main className="relative w-screen h-screen overflow-hidden bg-[#0d0a14]">
       {/* Isolated full-viewport game canvas */}
       <canvas ref={canvasRef} className="block w-full h-full pixelated" />
 
@@ -232,12 +232,12 @@ export default function App() {
       )}
 
       {gameState === 'GAME_OVER' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#070c09]/82">
-          <div className="w-full max-w-sm bg-[#121b16] border-2 border-[#b82838] rounded-md p-6 text-center shadow-2xl">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#08060e]/82">
+          <div className="w-full max-w-sm bg-[#1a1526] border-2 border-[#b82838] rounded-md p-6 text-center shadow-2xl">
             <h2 className="font-pixel text-2xl text-[#f87171]">Tumbang!</h2>
-            <p className="mt-2 text-sm text-[#d8d2bf]">
+            <p className="mt-2 text-sm text-[#d8cce8]">
               Slime di Hutan Rimbun berhasil mengalahkanmu. Total Slime dikalahkan Hana:{' '}
-              <span className="font-mono-tabular text-[#f4f1e8] font-semibold">
+              <span className="font-mono-tabular text-[#f5efff] font-semibold">
                 {hud.npcStatus.slimesDefeated}
               </span>
             </p>
@@ -249,7 +249,7 @@ export default function App() {
                 setGameState('PLAYING');
                 engineRef.current?.setGameState('PLAYING');
               }}
-              className="mt-5 w-full py-3 rounded bg-[#d4a74a] hover:bg-[#e3b85b] text-[#141c17] font-pixel text-sm shadow-[0_3px_0_#7d5b18] cursor-pointer"
+              className="mt-5 w-full py-3 rounded bg-[#b99be2] hover:bg-[#d4b8f7] text-[#1a1425] font-pixel text-sm shadow-[0_3px_0_#70568f] cursor-pointer"
             >
               Bangkit di Desa
             </button>
