@@ -1,6 +1,7 @@
 import {
   DialogueData,
   Direction,
+  NpcCommandMode,
   NpcBrainState,
   NpcCompanion,
   SlimeEnemy,
@@ -32,6 +33,8 @@ export interface NpcUpdateContext {
   playerX: number;
   playerY: number;
   isDialogueOpen: boolean;
+  formationX: number;
+  formationY: number;
   slimes: SlimeEnemy[];
   lootDrops: WorldLootDrop[];
   collidesAt: (px: number, py: number, hw: number, hh: number) => boolean;
@@ -78,6 +81,12 @@ export function createAutonomousNpc(): NpcCompanion {
     squashX: 1,
     squashY: 1,
     behaviorMode: 'autonomous',
+    commandMode: 'autonomous',
+    orderX: 56 * TILE_SIZE + 8,
+    orderY: 61 * TILE_SIZE + 8,
+    armorLevel: 0,
+    armorName: 'Pakaian Tempur',
+    armorDefense: 0,
     brainState: 'explore',
     brainTimer: 1.8,
     restRegenTimer: 0,
@@ -111,6 +120,10 @@ export function getNpcBrainLabel(npc: NpcCompanion): string {
       return 'Mengantar Hasil';
     case 'chat':
       return 'Berbincang';
+    case 'follow_player':
+      return 'Mengikuti Formasi';
+    case 'guard_area':
+      return 'Menjaga Pos';
     case 'explore':
     default:
       return `Menuju ${npc.currentGoalLabel}`;
@@ -353,7 +366,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
 
   // 2. Brain Decision Selection
   let nearestSlime: SlimeEnemy | null = null;
-  let nearestSlimeDist = 135;
+  let nearestSlimeDist = npc.commandMode === 'hunt' ? 280 : npc.commandMode === 'guard' ? 150 : 135;
   for (const slime of slimes) {
     if (slime.dead) continue;
     const d = Math.hypot(slime.x - npc.x, slime.y - npc.y);
@@ -392,6 +405,10 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
   } else if (nearestSlime) {
     nextState = 'hunt_slime';
     npc.targetSlimeId = nearestSlime.id;
+  } else if (npc.commandMode === 'follow' && distToPlayer > 52) {
+    nextState = 'follow_player';
+  } else if (npc.commandMode === 'guard') {
+    nextState = 'guard_area';
   } else if (nearestLoot) {
     nextState = 'loot';
     npc.targetLootId = nearestLoot.id;
@@ -471,6 +488,28 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
     if (npc.hp >= npc.maxHp - 1) {
       npc.brainState = 'explore';
       setNpcThought(npc, 'Siap tempur lagi!');
+    }
+  } else if (npc.brainState === 'follow_player') {
+    npc.isSprinting = false;
+    const targetX = ctx.formationX;
+    const targetY = ctx.formationY;
+    const distance = Math.hypot(targetX - npc.x, targetY - npc.y);
+    if (distance < 25) {
+      npc.vx *= Math.exp(-18 * dt);
+      npc.vy *= Math.exp(-18 * dt);
+    } else {
+      movedDist = moveNpcWithSteering(npc, targetX, targetY, 100, dt, collidesAt);
+      updateFacingFromVector(npc, npc.vx, npc.vy);
+    }
+  } else if (npc.brainState === 'guard_area') {
+    npc.isSprinting = false;
+    const distance = Math.hypot(npc.orderX - npc.x, npc.orderY - npc.y);
+    if (distance > 28) {
+      movedDist = moveNpcWithSteering(npc, npc.orderX, npc.orderY, 72, dt, collidesAt);
+      updateFacingFromVector(npc, npc.vx, npc.vy);
+    } else {
+      npc.vx *= Math.exp(-18 * dt);
+      npc.vy *= Math.exp(-18 * dt);
     }
   } else if (npc.brainState === 'hunt_slime' && nearestSlime) {
     npc.isSprinting = nearestSlimeDist > 36;
