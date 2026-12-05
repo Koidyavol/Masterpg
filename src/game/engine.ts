@@ -1659,7 +1659,7 @@ export class RpgEngine {
     this.inventoryCounts.slime_stone -= nextTier.stoneCost;
     ally.weaponLevel = nextTier.level;
     ally.weaponName = nextTier.name;
-    ally.weaponDamage = nextTier.damage;
+    ally.weaponDamage = nextTier.damage + (ally.role === 'Ronin' || ally.role === 'Pemburu' ? 1 : 0);
     gameAudio.playForgeHammer();
     setNpcThought(ally, `${nextTier.name} siap tempur!`, 2.6, true);
     this.floatingTexts.push({
