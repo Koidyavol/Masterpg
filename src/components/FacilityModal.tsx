@@ -1,6 +1,8 @@
 import { Coins, Hammer, HeartPulse, Store, X } from 'lucide-react';
 import {
   getWeaponTier,
+  getArmorTier,
+  ARMOR_TIERS,
   SHOP_POTION_OFFERS,
   SLIME_STONE_SELL_PRICE,
   WEAPON_TIERS,
@@ -17,6 +19,8 @@ interface FacilityModalProps {
   inventory: InventoryItem[];
   onHealHospital: () => void;
   onUpgradeWeapon: () => void;
+  onUpgradeCompanionWeapon: (memberId: string) => void;
+  onUpgradeCompanionArmor: (memberId: string) => void;
   onBuyPotion: (id: 'slime_potion' | 'great_potion') => void;
   onSellSlimeStone: (qty: number) => void;
   onClose: () => void;
@@ -32,6 +36,8 @@ export function FacilityModal({
   inventory,
   onHealHospital,
   onUpgradeWeapon,
+  onUpgradeCompanionWeapon,
+  onUpgradeCompanionArmor,
   onBuyPotion,
   onSellSlimeStone,
   onClose,
@@ -45,12 +51,14 @@ export function FacilityModal({
     hospital: 'Rumah Sakit Eldoria',
     blacksmith: 'Blacksmith Eldoria',
     item_shop: 'Toko Item Eldoria',
+    base: 'Markas Pasukan',
   };
 
   const subtitleMap: Record<FacilityType, string> = {
     hospital: 'Klinik Pemulihan Seluruh Pasukan',
     blacksmith: 'Bengkel Tempa & Upgrade Senjata Hana',
     item_shop: 'Beli Potion & Jual Drop Monster',
+    base: 'Markas dan pusat logistik pasukan.',
   };
 
   const currentTier = getWeaponTier(npcStatus.weaponLevel);
@@ -204,100 +212,66 @@ export function FacilityModal({
 
           {facility === 'blacksmith' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Current Weapon */}
-                <div className="bg-[#120e1a] border border-[#48365d] rounded-md p-4">
-                  <div className="text-[11px] text-[#b3a5c8] font-mono-tabular">
-                    Senjata Saat Ini
-                  </div>
-                  <div className="mt-1 font-pixel text-sm text-[#f5efff]">
-                    Lv.{currentTier.level} {currentTier.name}
-                  </div>
-                  <div className="mt-1.5 text-xs text-[#c5a2f4] font-mono-tabular">
-                    Damage: {currentTier.damage} per tebasan
-                  </div>
-                  <p className="mt-2 text-xs text-[#c2b6d4] leading-relaxed">
-                    {currentTier.description}
-                  </p>
-                </div>
+              <p className="text-xs sm:text-sm text-[#c2b6d4] leading-relaxed">
+                Setiap anggota memiliki senjata dan zirah sendiri. Upgrade satu per satu; efek zirah mengurangi damage yang diterima dan menambah HP maksimal.
+              </p>
+              <div className="space-y-3 max-h-[62vh] overflow-y-auto pr-1">
+                {companions.map((member) => {
+                  const weaponTier = getWeaponTier(member.weaponLevel);
+                  const nextWeapon = member.weaponLevel < WEAPON_TIERS.length
+                    ? getWeaponTier(member.weaponLevel + 1)
+                    : null;
+                  const armorTier = getArmorTier(member.armorLevel);
+                  const nextArmor = member.armorLevel < ARMOR_TIERS.length - 1
+                    ? getArmorTier(member.armorLevel + 1)
+                    : null;
+                  const canUpgradeWeapon = Boolean(nextWeapon && gold >= nextWeapon.goldCost && stoneQty >= nextWeapon.stoneCost);
+                  const canUpgradeArmor = Boolean(nextArmor && gold >= nextArmor.goldCost && stoneQty >= nextArmor.stoneCost);
 
-                {/* Next Upgrade Preview */}
-                <div className="bg-[#120e1a] border border-[#65507a] rounded-md p-4">
-                  {nextTier ? (
-                    <>
-                      <div className="text-[11px] text-[#fb923c] font-mono-tabular">
-                        Upgrade Berikutnya
-                      </div>
-                      <div className="mt-1 font-pixel text-sm text-[#eddaff]">
-                        Lv.{nextTier.level} {nextTier.name}
-                      </div>
-                      <div className="mt-1.5 text-xs text-[#c9b3f2] font-mono-tabular">
-                        Damage: {currentTier.damage} → {nextTier.damage}
-                      </div>
-                      <div className="mt-3 space-y-1 text-xs font-mono-tabular">
-                        <div className="flex justify-between">
-                          <span className="text-[#c2b6d4]">Biaya Emas:</span>
-                          <span
-                            className={
-                              gold >= nextTier.goldCost
-                                ? 'text-[#eddaff]'
-                                : 'text-[#f87171]'
-                            }
-                          >
-                            {gold}/{nextTier.goldCost} Emas
-                          </span>
+                  return (
+                    <div key={member.id} className="rounded-md border border-[#5b466f] bg-[#120e1a] p-3 sm:p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-sm text-[#f5efff]">{member.name}</div>
+                          <div className="text-[11px] text-[#b3a5c8]">{member.role} · Lv.{member.level} · HP {member.hp}/{member.maxHp}</div>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-[#c2b6d4]">Batu Slime:</span>
-                          <span
-                            className={
-                              stoneQty >= nextTier.stoneCost
-                                ? 'text-[#c9b3f2]'
-                                : 'text-[#f87171]'
-                            }
-                          >
-                            {stoneQty}/{nextTier.stoneCost} Batu
-                          </span>
+                        <span className="text-[10px] text-[#c9b3f2] text-right">{member.armorName}</span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="rounded border border-[#48365d] bg-[#1a1526] p-3">
+                          <div className="text-[10px] uppercase tracking-wider text-[#a494ba]">Senjata</div>
+                          <div className="mt-1 text-xs font-semibold text-[#eddaff]">Lv.{weaponTier.level} {weaponTier.name}</div>
+                          <div className="text-[11px] text-[#c2b6d4]">Damage {weaponTier.damage}</div>
+                          {nextWeapon ? (
+                            <>
+                              <div className="mt-2 text-[10px] text-[#b3a5c8]">Berikutnya: {nextWeapon.name}</div>
+                              <button type="button" disabled={!canUpgradeWeapon} onClick={() => member.id === 'npc_hana' ? onUpgradeWeapon() : onUpgradeCompanionWeapon(member.id)} className="mt-2 w-full rounded py-2 px-2 text-[10px] font-semibold bg-[#a36e22] hover:bg-[#c18b35] disabled:bg-[#30303a] disabled:text-[#897a9f] text-[#fff5d6]">
+                                Upgrade · {nextWeapon.goldCost} Emas / {nextWeapon.stoneCost} Batu
+                              </button>
+                            </>
+                          ) : <div className="mt-2 text-[10px] text-[#86efac]">Senjata maksimal</div>}
+                        </div>
+                        <div className="rounded border border-[#48365d] bg-[#1a1526] p-3">
+                          <div className="text-[10px] uppercase tracking-wider text-[#a494ba]">Zirah</div>
+                          <div className="mt-1 text-xs font-semibold text-[#eddaff]">Lv.{armorTier.level} {armorTier.name}</div>
+                          <div className="text-[11px] text-[#c2b6d4]">Pertahanan {Math.round(armorTier.defense * 100)}% · Bonus HP +{armorTier.hpBonus}</div>
+                          {nextArmor ? (
+                            <>
+                              <div className="mt-2 text-[10px] text-[#b3a5c8]">Berikutnya: {nextArmor.name}</div>
+                              <button type="button" disabled={!canUpgradeArmor} onClick={() => onUpgradeCompanionArmor(member.id)} className="mt-2 w-full rounded py-2 px-2 text-[10px] font-semibold bg-[#66498d] hover:bg-[#8060aa] disabled:bg-[#30303a] disabled:text-[#897a9f] text-[#f5efff]">
+                                Pasang · {nextArmor.goldCost} Emas / {nextArmor.stoneCost} Batu
+                              </button>
+                            </>
+                          ) : <div className="mt-2 text-[10px] text-[#86efac]">Zirah maksimal</div>}
                         </div>
                       </div>
-                    </>
-                  ) : (
-                    <div className="h-full flex flex-col justify-center">
-                      <div className="font-pixel text-sm text-[#eddaff]">
-                        Level Maksimal
-                      </div>
-                      <p className="mt-1.5 text-xs text-[#c2b6d4] leading-relaxed">
-                        Hana sudah memegang Pedang Legenda Eldoria dengan kekuatan
-                        tempa tertinggi!
-                      </p>
                     </div>
-                  )}
-                </div>
+                  );
+                })}
               </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                {nextTier ? (
-                  <button
-                    type="button"
-                    disabled={!canAffordUpgrade}
-                    onClick={onUpgradeWeapon}
-                    className={`flex-1 py-2.5 px-4 rounded font-pixel text-xs transition-colors whitespace-nowrap ${
-                      canAffordUpgrade
-                        ? 'bg-[#d97706] hover:bg-[#ea8c1a] text-[#1a1425] font-semibold shadow-[0_3px_0_#78350f] cursor-pointer'
-                        : 'bg-[#241d32] text-[#7f7293] border border-[#28362c] cursor-not-allowed'
-                    }`}
-                  >
-                    Tempa & Upgrade Senjata
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="py-2.5 px-4 rounded bg-[#35274b] hover:bg-[#3a2c50] border border-[#705889] text-[#e9dff5] font-pixel text-xs cursor-pointer whitespace-nowrap"
-                >
-                  Keluar (Esc)
-                </button>
-              </div>
+              <button type="button" onClick={onClose} className="w-full py-2.5 px-4 rounded bg-[#35274b] hover:bg-[#3a2c50] border border-[#705889] text-[#e9dff5] font-pixel text-xs">
+                Keluar (Esc)
+              </button>
             </>
           )}
 
