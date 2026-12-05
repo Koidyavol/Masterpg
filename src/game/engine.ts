@@ -611,14 +611,19 @@ export class RpgEngine {
 
   private updateAutonomousNpcStep(dt: number): void {
     const roster = [this.npc, ...this.recruits];
+    const facing = this.facingToVec(this.player.facing);
+    const sideX = -facing.y;
+    const sideY = facing.x;
     for (let allyIndex = 0; allyIndex < roster.length; allyIndex++) {
       const ally = roster[allyIndex];
+      const rowDistance = 18 + Math.floor(allyIndex / 2) * 14;
+      const sideDistance = allyIndex % 2 === 0 ? -10 : 10;
       updateAutonomousNpc(ally, {
         dt,
         playerX: this.player.x,
         playerY: this.player.y,
-        formationX: this.player.x + (allyIndex % 2 === 0 ? -1 : 1) * (18 + Math.floor(allyIndex / 2) * 8),
-        formationY: this.player.y + 16 + Math.floor(allyIndex / 2) * 14,
+        formationX: this.player.x - facing.x * rowDistance + sideX * sideDistance,
+        formationY: this.player.y - facing.y * rowDistance + sideY * sideDistance,
         isDialogueOpen: Boolean(this.dialogue),
         slimes: this.slimes,
         lootDrops: this.lootDrops,
