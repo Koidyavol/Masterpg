@@ -240,8 +240,8 @@ export function FacilityModal({
                       <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div className="rounded border border-[#48365d] bg-[#1a1526] p-3">
                           <div className="text-[10px] uppercase tracking-wider text-[#a494ba]">Senjata</div>
-                          <div className="mt-1 text-xs font-semibold text-[#eddaff]">Lv.{weaponTier.level} {weaponTier.name}</div>
-                          <div className="text-[11px] text-[#c2b6d4]">Damage {weaponTier.damage}</div>
+                          <div className="mt-1 text-xs font-semibold text-[#eddaff]">Lv.{weaponTier.level} {member.weaponName}</div>
+                          <div className="text-[11px] text-[#c2b6d4]">Damage {member.weaponDamage}</div>
                           {nextWeapon ? (
                             <>
                               <div className="mt-2 text-[10px] text-[#b3a5c8]">Berikutnya: {nextWeapon.name}</div>
