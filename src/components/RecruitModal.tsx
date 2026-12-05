@@ -141,7 +141,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClo
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="text-sm font-semibold text-[#f4f1e8]">{member.name}</span>
-                        <span className={`text-[10px] ${style.text}`}>{index === 0 ? 'Komandan pendamping' : style.label}</span>
+                        <span className={`text-[10px] ${style.text}`}>{index === 0 ? 'Anggota awal' : style.label}</span>
                       </div>
                       <div className="text-[11px] text-[#9cb0a1]">{member.role} · {member.weaponName}</div>
                       <div className="mt-1.5 h-1.5 rounded-full overflow-hidden bg-[#080e0a]">
