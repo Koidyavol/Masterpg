@@ -405,7 +405,7 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
   } else if (nearestSlime) {
     nextState = 'hunt_slime';
     npc.targetSlimeId = nearestSlime.id;
-  } else if (npc.commandMode === 'follow' && distToPlayer > 52) {
+  } else if (npc.commandMode === 'follow') {
     nextState = 'follow_player';
   } else if (npc.commandMode === 'guard') {
     nextState = 'guard_area';
