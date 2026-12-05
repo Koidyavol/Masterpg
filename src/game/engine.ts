@@ -20,6 +20,8 @@ import { createTopLeftSlimes, drawSlime } from './slimes';
 import {
   createDefaultSpriteSheet,
   loadSpriteSheetFromUrl,
+  AKARI_SPRITE_LABEL,
+  AKARI_SPRITE_URL,
   KUROHA_SPRITE_LABEL,
   KUROHA_SPRITE_URL,
   NPC_RONIN_SPRITE_LABEL,
@@ -95,6 +97,7 @@ export class RpgEngine {
   private spriteSheet: SpriteSheetData;
   private npcSpriteSheet: SpriteSheetData;
   private kurohaSpriteSheet: SpriteSheetData;
+  private akariSpriteSheet: SpriteSheetData;
   private npc: NpcCompanion;
   private recruits: NpcCompanion[] = [];
   private baseLevel = 1;
@@ -216,11 +219,13 @@ export class RpgEngine {
     this.spriteSheet = createDefaultSpriteSheet();
     this.npcSpriteSheet = createDefaultSpriteSheet();
     this.kurohaSpriteSheet = createDefaultSpriteSheet();
+    this.akariSpriteSheet = createDefaultSpriteSheet();
     this.minimapBase = this.bakeMinimapTerrain();
     this.tileset.loadFromSheetUrl();
     this.loadUserDefaultSprite();
     this.loadNpcSprite();
     this.loadKurohaSprite();
+    this.loadAkariSprite();
 
     // Seed ambient drifting fireflies/pollen across the world
     for (let i = 0; i < 95; i++) {
@@ -282,6 +287,22 @@ export class RpgEngine {
       })
       .catch(() => {
         // Keep the default procedural sprite if the custom asset cannot load.
+      });
+  }
+
+  private loadAkariSprite(): void {
+    loadSpriteSheetFromUrl(
+      AKARI_SPRITE_URL,
+      AKARI_SPRITE_LABEL,
+      '4x4',
+      false,
+      false
+    )
+      .then((sheet) => {
+        this.akariSpriteSheet = sheet;
+      })
+      .catch(() => {
+        // Keep the default sprite if Akari's custom asset cannot load.
       });
   }
 
@@ -1591,12 +1612,15 @@ export class RpgEngine {
     for (let i = 0; i < count; i++) {
       const roll = Math.random() * 100;
       const alreadyHasKuroha = [this.npc, ...this.recruits].some((ally) => ally.spriteId === 'kuroha');
+      const alreadyHasAkari = [this.npc, ...this.recruits].some((ally) => ally.spriteId === 'akari');
       const isKuroha = !alreadyHasKuroha && roll < 1;
+      const isAkari = !alreadyHasAkari && roll >= 1 && roll < 2;
+      const isExclusiveRecruit = isKuroha || isAkari;
       const rarity: RecruitRarity =
         roll < 3 ? 'Legendary' : roll < 14 ? 'Epic' : roll < 42 ? 'Rare' : 'Common';
-      const role: RecruitRole = isKuroha ? 'Ronin' : rolePool[Math.floor(Math.random() * rolePool.length)];
-      let name = isKuroha ? 'Kuroha' : '';
-      if (!isKuroha) {
+      const role: RecruitRole = isExclusiveRecruit ? 'Ronin' : rolePool[Math.floor(Math.random() * rolePool.length)];
+      let name = isKuroha ? 'Kuroha' : isAkari ? 'Akari' : '';
+      if (!isExclusiveRecruit) {
         for (let attempt = 0; attempt < 24; attempt++) {
           const candidate = `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${surnames[Math.floor(Math.random() * surnames.length)]}`;
           if (![this.npc, ...this.recruits].some((ally) => ally.name === candidate)) {
@@ -1633,7 +1657,7 @@ export class RpgEngine {
       ally.weaponName = role === 'Pemburu' ? 'Keris Pemburu' : role === 'Penjaga' ? 'Pedang Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
       ally.rarity = rarity;
       ally.role = role;
-      ally.spriteId = isKuroha ? 'kuroha' : undefined;
+      ally.spriteId = isKuroha ? 'kuroha' : isAkari ? 'akari' : undefined;
       ally.behaviorMode = 'autonomous';
       ally.brainState = 'explore';
       ally.currentGoalLabel = 'Jelajah Eldoria';
@@ -2417,7 +2441,11 @@ export class RpgEngine {
   }
 
   private drawNpc(ctx: CanvasRenderingContext2D, npc: NpcCompanion): void {
-    const sheet = npc.spriteId === 'kuroha' ? this.kurohaSpriteSheet : this.npcSpriteSheet;
+    const sheet = npc.spriteId === 'kuroha'
+      ? this.kurohaSpriteSheet
+      : npc.spriteId === 'akari'
+        ? this.akariSpriteSheet
+        : this.npcSpriteSheet;
     const nx = npc.x;
     const ny = npc.y;
 
@@ -2426,7 +2454,7 @@ export class RpgEngine {
 
     const row = sheet.rowMap[npc.facing] ?? 0;
     const col = npc.isMoving ? Math.floor(npc.animDistance) % sheet.cols : 0;
-    const isHiRes = sheet.frameHeight > 64;
+    const isHiRes = npc.spriteId === 'akari' || sheet.frameHeight > 64;
     const drawH = isHiRes ? 24 : 16;
     const drawW = (sheet.frameWidth / sheet.frameHeight) * drawH;
     const idleBreath = !npc.isMoving ? Math.sin(this.elapsedTime * 3.1 + 1.2) * 0.024 : 0;
