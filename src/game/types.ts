@@ -7,7 +7,9 @@ export type GameState =
   | 'GAME_OVER'
   | 'RECRUIT';
 
-export type FacilityType = 'hospital' | 'blacksmith' | 'item_shop';
+export type FacilityType = 'hospital' | 'blacksmith' | 'item_shop' | 'base';
+
+export type NpcCommandMode = 'autonomous' | 'follow' | 'guard' | 'hunt';
 
 export type Direction = 'down' | 'up' | 'left' | 'right';
 
@@ -179,6 +181,9 @@ export interface RecruitSnapshot {
   weaponName: string;
   weaponDamage: number;
   slimesDefeated: number;
+  commandMode: NpcCommandMode;
+  armorLevel: number;
+  armorName: string;
 }
 
 export type NpcBrainState =
@@ -188,7 +193,9 @@ export type NpcBrainState =
   | 'rest'
   | 'seek_hospital'
   | 'return_loot'
-  | 'chat';
+  | 'chat'
+  | 'follow_player'
+  | 'guard_area';
 
 export interface NpcCompanion {
   id: string;
@@ -226,6 +233,12 @@ export interface NpcCompanion {
   squashX: number;
   squashY: number;
   behaviorMode: NpcBehaviorMode;
+  commandMode: NpcCommandMode;
+  orderX: number;
+  orderY: number;
+  armorLevel: number;
+  armorName: string;
+  armorDefense: number;
   brainState: NpcBrainState;
   brainTimer: number;
   restRegenTimer: number;
@@ -266,6 +279,11 @@ export interface HudSnapshot {
   inventory: InventoryItem[];
   companions: RecruitSnapshot[];
   maxCompanions: number;
+  baseLevel: number;
+  baseStorageGold: number;
+  baseStorageStones: number;
+  baseUpgradeGoldCost: number;
+  baseUpgradeStoneCost: number;
   customSpriteName: string | null;
   npcStatus: {
     name: string;
