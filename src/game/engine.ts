@@ -1074,18 +1074,7 @@ export class RpgEngine {
 
   public handleDialogueChoice(choiceId: string): void {
     gameAudio.playUiClick();
-    if (choiceId === 'npc_follow') {
-      this.npc.behaviorMode = 'companion';
-      this.npc.waypoints = [];
-      setNpcThought(this.npc, 'Siap, aku ikut kamu!', 2.4, true);
-      this.dialogue = null;
-    } else if (choiceId === 'npc_roam') {
-      this.npc.behaviorMode = 'autonomous';
-      this.npc.waypoints = [];
-      this.npc.brainTimer = 0.3;
-      setNpcThought(this.npc, 'Oke, aku jelajah sendiri!', 2.4, true);
-      this.dialogue = null;
-    } else if (choiceId === 'npc_share_loot') {
+    if (choiceId === 'npc_share_loot') {
       const sharedGold = this.npc.gold;
       const sharedStones = this.npc.stones;
       this.npc.gold = 0;
