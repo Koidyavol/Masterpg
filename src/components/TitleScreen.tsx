@@ -76,7 +76,7 @@ export function TitleScreen({ onStart, muted, onToggleMute }: TitleScreenProps) 
       {/* Flat single-line control hint */}
       <div className="flex justify-center">
         <p className="text-xs sm:text-sm text-[#cfc9b6] font-mono-tabular tracking-wide text-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-          WASD / Panah Jalan · Shift Lari · Space Dash · E Interaksi · I Tas · Esc Menu
+          WASD / Panah Jalan · Shift Lari · Space Dash · J Serang · E Interaksi · I Tas · Esc Menu
         </p>
       </div>
     </div>
