@@ -109,8 +109,6 @@ export function getNpcBrainLabel(npc: NpcCompanion): string {
       return 'Menuju Rumah Sakit';
     case 'return_loot':
       return 'Mengantar Hasil';
-    case 'follow_player':
-      return 'Mengikuti Pemain';
     case 'chat':
       return 'Berbincang';
     case 'explore':
