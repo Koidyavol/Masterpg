@@ -558,33 +558,8 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
         }
       }
     }
-  } else if (npc.brainState === 'follow_player') {
-    npc.isSprinting = distToPlayer > 110;
-    if (distToPlayer > 32) {
-      // Use bridge routing if player is across the river
-      const pTx = ctx.playerX / TILE_SIZE;
-      const pTy = ctx.playerY / TILE_SIZE;
-      const nTx = npc.x / TILE_SIZE;
-      const nTy = npc.y / TILE_SIZE;
-      const acrossRiver = (nTy > 50 && pTy < 43) || (nTy < 43 && pTy > 50);
-
-      let targetX = ctx.playerX - 18;
-      let targetY = ctx.playerY + 4;
-      if (acrossRiver) {
-        const bridgeTx = (nTx + pTx) * 0.5 < 43 ? 26 : 60;
-        const bPos = tileToWorld(bridgeTx, 46);
-        targetX = bPos.x;
-        targetY = bPos.y;
-      }
-
-      const spd = npc.isSprinting ? 105 : 74;
-      movedDist = moveNpcWithSteering(npc, targetX, targetY, spd, dt, collidesAt);
-      updateFacingFromVector(npc, npc.vx, npc.vy);
-    } else {
-      npc.vx *= Math.exp(-18 * dt);
-      npc.vy *= Math.exp(-18 * dt);
-    }
   } else {
+    // NPCs now roam independently unless they are hunting, resting, healing, or delivering loot.
     // 'explore': Autonomous world roaming & landmark visiting
     npc.isSprinting = false;
     npc.brainTimer -= dt;
