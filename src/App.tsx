@@ -38,7 +38,7 @@ const INITIAL_HUD: HudSnapshot = {
   gold: 0,
   inventory: [],
   companions: [
-    { id: 'npc_hana', name: 'Hana', rarity: 'Common', role: 'Ksatria', hp: 6, maxHp: 6, level: 1, xp: 0, xpToNext: 100, gold: 0, stones: 0, inventoryCapacity: 20, weaponName: 'Katana Besi', weaponDamage: 1, slimesDefeated: 0, commandMode: 'autonomous', armorLevel: 0, armorName: 'Pakaian Tempur' },
+    { id: 'npc_hana', name: 'Hana', rarity: 'Common', role: 'Ksatria', hp: 6, maxHp: 6, level: 1, xp: 0, xpToNext: 100, gold: 0, stones: 0, inventoryCapacity: 20, weaponLevel: 1, weaponName: 'Katana Besi', weaponDamage: 1, slimesDefeated: 0, commandMode: 'autonomous', armorLevel: 0, armorName: 'Pakaian Tempur' },
   ],
   maxCompanions: 6,
   baseLevel: 1,
