@@ -1,6 +1,8 @@
 import { gameAudio } from './audio';
 import {
   getWeaponTier,
+  getArmorTier,
+  ARMOR_TIERS,
   SHOP_POTION_OFFERS,
   SLIME_STONE_SELL_PRICE,
   WEAPON_TIERS,
@@ -35,6 +37,7 @@ import {
   InventoryItem,
   InventoryItemId,
   NpcCompanion,
+  NpcCommandMode,
   PropType,
   RecruitRarity,
   RecruitRole,
@@ -91,7 +94,10 @@ export class RpgEngine {
   private npcSpriteSheet: SpriteSheetData;
   private npc: NpcCompanion;
   private recruits: NpcCompanion[] = [];
-  private readonly maxCompanions = 6;
+  private baseLevel = 1;
+  private baseStorageGold = 0;
+  private baseStorageStones = 0;
+  private get maxCompanions(): number { return 6 + (this.baseLevel - 1) * 2; }
   private recruitCounter = 0;
   private slimes: SlimeEnemy[] = [];
 
@@ -604,11 +610,15 @@ export class RpgEngine {
   }
 
   private updateAutonomousNpcStep(dt: number): void {
-    for (const ally of [this.npc, ...this.recruits]) {
+    const roster = [this.npc, ...this.recruits];
+    for (let allyIndex = 0; allyIndex < roster.length; allyIndex++) {
+      const ally = roster[allyIndex];
       updateAutonomousNpc(ally, {
         dt,
         playerX: this.player.x,
         playerY: this.player.y,
+        formationX: this.player.x + (allyIndex % 2 === 0 ? -1 : 1) * (18 + Math.floor(allyIndex / 2) * 8),
+        formationY: this.player.y + 16 + Math.floor(allyIndex / 2) * 14,
         isDialogueOpen: Boolean(this.dialogue),
         slimes: this.slimes,
         lootDrops: this.lootDrops,
@@ -1619,6 +1629,9 @@ export class RpgEngine {
         weaponName: ally.weaponName,
         weaponDamage: ally.weaponDamage,
         slimesDefeated: ally.slimesDefeated,
+        commandMode: ally.commandMode,
+        armorLevel: ally.armorLevel,
+        armorName: ally.armorName,
       });
     }
 
@@ -1628,49 +1641,121 @@ export class RpgEngine {
   }
 
   public upgradeNpcWeapon(): boolean {
-    if (this.npc.weaponLevel >= WEAPON_TIERS.length) return false;
-    const nextTier = getWeaponTier(this.npc.weaponLevel + 1);
-    if (
-      this.gold < nextTier.goldCost ||
-      this.inventoryCounts.slime_stone < nextTier.stoneCost
-    ) {
-      return false;
-    }
+    return this.upgradeCompanionWeapon('npc_hana');
+  }
 
+  public upgradeCompanionWeapon(memberId: string): boolean {
+    const ally = [this.npc, ...this.recruits].find((member) => member.id === memberId);
+    if (!ally || ally.weaponLevel >= WEAPON_TIERS.length) return false;
+    const nextTier = getWeaponTier(ally.weaponLevel + 1);
+    if (this.gold < nextTier.goldCost || this.inventoryCounts.slime_stone < nextTier.stoneCost) return false;
     this.gold -= nextTier.goldCost;
     this.inventoryCounts.slime_stone -= nextTier.stoneCost;
-    this.npc.weaponLevel = nextTier.level;
-    this.npc.weaponName = nextTier.name;
-    this.npc.weaponDamage = nextTier.damage;
-
+    ally.weaponLevel = nextTier.level;
+    ally.weaponName = nextTier.name;
+    ally.weaponDamage = nextTier.damage;
     gameAudio.playForgeHammer();
-    setNpcThought(this.npc, `${nextTier.name} siap tempur!`, 2.6, true);
+    setNpcThought(ally, `${nextTier.name} siap tempur!`, 2.6, true);
     this.floatingTexts.push({
-      x: this.npc.x,
-      y: this.npc.y - 24,
-      vy: -22,
+      x: ally.x, y: ally.y - 24, vy: -22,
       text: `Lv.${nextTier.level} ${nextTier.name}`,
-      color: '#fbbf24',
-      life: 0,
-      maxLife: 1.05,
+      color: '#fbbf24', life: 0, maxLife: 1.05,
     });
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
       this.particles.push({
-        x: this.npc.x,
-        y: this.npc.y - 8,
-        vx: Math.cos(a) * 32,
-        vy: Math.sin(a) * 20 - 12,
-        life: 0,
-        maxLife: 0.5,
-        size: 2.3,
-        color: i % 2 === 0 ? '#fbbf24' : '#fb923c',
-        alpha: 0.95,
+        x: ally.x, y: ally.y - 8,
+        vx: Math.cos(a) * 32, vy: Math.sin(a) * 20 - 12,
+        life: 0, maxLife: 0.5, size: 2.3,
+        color: i % 2 === 0 ? '#fbbf24' : '#fb923c', alpha: 0.95,
       });
     }
-
     this.pushHud(true);
     return true;
+  }
+
+  public upgradeCompanionArmor(memberId: string): boolean {
+    const ally = [this.npc, ...this.recruits].find((member) => member.id === memberId);
+    if (!ally || ally.armorLevel >= ARMOR_TIERS.length - 1) return false;
+    const nextTier = getArmorTier(ally.armorLevel + 1);
+    const currentTier = getArmorTier(ally.armorLevel);
+    if (this.gold < nextTier.goldCost || this.inventoryCounts.slime_stone < nextTier.stoneCost) return false;
+    this.gold -= nextTier.goldCost;
+    this.inventoryCounts.slime_stone -= nextTier.stoneCost;
+    const hpIncrease = nextTier.hpBonus - currentTier.hpBonus;
+    ally.maxHp += hpIncrease;
+    ally.hp = Math.min(ally.maxHp, ally.hp + hpIncrease);
+    ally.armorLevel = nextTier.level;
+    ally.armorName = nextTier.name;
+    ally.armorDefense = nextTier.defense;
+    setNpcThought(ally, `${nextTier.name} terpasang!`, 2.5, true);
+    gameAudio.playForgeHammer();
+    this.pushHud(true);
+    return true;
+  }
+
+  public setCompanionCommand(memberId: string, mode: NpcCommandMode): void {
+    const ally = [this.npc, ...this.recruits].find((member) => member.id === memberId);
+    if (!ally) return;
+    ally.commandMode = mode;
+    ally.waypoints = [];
+    ally.brainTimer = 0;
+    if (mode === 'guard') {
+      ally.orderX = ally.x;
+      ally.orderY = ally.y;
+      ally.brainState = 'guard_area';
+      setNpcThought(ally, 'Aku akan menjaga posisi ini.', 2.5, true);
+    } else {
+      ally.brainState = 'explore';
+      const message = mode === 'follow' ? 'Aku akan menjaga formasi!' : mode === 'hunt' ? 'Aku akan mencari monster!' : 'Aku akan menjelajah sendiri!';
+      setNpcThought(ally, message, 2.5, true);
+    }
+    this.pushHud(true);
+  }
+
+  public depositBaseResources(): void {
+    this.baseStorageGold += this.gold;
+    this.baseStorageStones += this.inventoryCounts.slime_stone;
+    this.gold = 0;
+    this.inventoryCounts.slime_stone = 0;
+    setNpcThought(this.npc, 'Gudang markas sudah terisi.', 2.3, true);
+    this.pushHud(true);
+  }
+
+  public withdrawBaseResources(): void {
+    this.gold += this.baseStorageGold;
+    this.inventoryCounts.slime_stone += this.baseStorageStones;
+    this.baseStorageGold = 0;
+    this.baseStorageStones = 0;
+    this.pushHud(true);
+  }
+
+  public upgradeBase(): boolean {
+    if (this.baseLevel >= 3) return false;
+    const goldCost = this.baseLevel === 1 ? 120 : 250;
+    const stoneCost = this.baseLevel === 1 ? 12 : 25;
+    if (this.baseStorageGold < goldCost || this.baseStorageStones < stoneCost) return false;
+    this.baseStorageGold -= goldCost;
+    this.baseStorageStones -= stoneCost;
+    this.baseLevel += 1;
+    setNpcThought(this.npc, `Markas naik ke Level ${this.baseLevel}!`, 3, true);
+    this.floatingTexts.push({
+      x: this.npc.x, y: this.npc.y - 28, vy: -20,
+      text: `MARKAS Lv.${this.baseLevel}`, color: '#fbbf24', life: 0, maxLife: 1.4,
+    });
+    this.pushHud(true);
+    return true;
+  }
+
+  public restAtBase(): void {
+    this.player.hp = this.player.maxHp;
+    for (const ally of [this.npc, ...this.recruits]) {
+      ally.hp = ally.maxHp;
+      ally.invulnTimer = 0.8;
+      setNpcThought(ally, 'Istirahat di markas membuatku segar!', 2.2, true);
+    }
+    gameAudio.playHealOrCraft();
+    this.pushHud(true);
   }
 
   public buyShopItem(itemId: 'slime_potion' | 'great_potion'): boolean {
@@ -1752,6 +1837,26 @@ export class RpgEngine {
     return true;
   }
 
+  private findMonsterRespawnPosition(slime: SlimeEnemy): { x: number; y: number } {
+    const tx = Math.floor(slime.spawnX / TILE_SIZE);
+    const ty = Math.floor(slime.spawnY / TILE_SIZE);
+    let bounds = { minX: 8, maxX: 44, minY: 8, maxY: 44 };
+    if (tx >= 68 && ty < 55) bounds = { minX: 76, maxX: 101, minY: 14, maxY: 43 };
+    else if (tx < 52 && ty >= 68) bounds = { minX: 8, maxX: 44, minY: 74, maxY: 101 };
+    else if (tx >= 68 && ty >= 68) bounds = { minX: 76, maxX: 101, minY: 76, maxY: 101 };
+
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const nextX = bounds.minX + Math.floor(Math.random() * (bounds.maxX - bounds.minX + 1));
+      const nextY = bounds.minY + Math.floor(Math.random() * (bounds.maxY - bounds.minY + 1));
+      const x = nextX * TILE_SIZE + TILE_SIZE / 2;
+      const y = nextY * TILE_SIZE + TILE_SIZE / 2;
+      if (this.collidesAt(x, y, slime.radius * 0.6, 2.5)) continue;
+      const occupied = this.slimes.some((other) => other !== slime && !other.dead && Math.hypot(other.x - x, other.y - y) < 20);
+      if (!occupied) return { x, y };
+    }
+    return { x: slime.spawnX, y: slime.spawnY };
+  }
+
   private updateSlimes(dt: number): void {
     for (const slime of this.slimes) {
       if (slime.dead) {
@@ -1759,8 +1864,11 @@ export class RpgEngine {
         if (slime.respawnTimer <= 0) {
           slime.dead = false;
           slime.hp = slime.maxHp;
-          slime.x = slime.spawnX;
-          slime.y = slime.spawnY;
+          const respawn = this.findMonsterRespawnPosition(slime);
+          slime.spawnX = respawn.x;
+          slime.spawnY = respawn.y;
+          slime.x = respawn.x;
+          slime.y = respawn.y;
           slime.vx = 0;
           slime.vy = 0;
           slime.state = 'patrol';
@@ -1878,7 +1986,8 @@ export class RpgEngine {
           distToAlly >= slime.radius + 5
         ) continue;
 
-        ally.hp = Math.max(0, ally.hp - 1);
+        const incomingDamage = Math.max(0.35, 1 - ally.armorDefense);
+        ally.hp = Math.max(0, ally.hp - incomingDamage);
         ally.invulnTimer = 0.95;
         const kInv = 1 / Math.max(0.01, distToAlly);
         ally.vx = dxToAlly * kInv * 115;
@@ -2542,7 +2651,8 @@ export class RpgEngine {
       ? 'Bicara dengan Hana'
       : this.nearestInteractable?.interactTitle ?? null;
     const npcBrainLabel = getNpcBrainLabel(this.npc);
-    const partySignature = this.recruits.map((ally) => `${ally.id}:${ally.hp}:${ally.slimesDefeated}`).join(',');
+    const partySignature = [this.npc, ...this.recruits].map((ally) => `${ally.id}:${ally.hp}:${ally.slimesDefeated}:${ally.commandMode}:${ally.armorLevel}:${ally.weaponLevel}`).join(',');
+    const baseSignature = `${this.baseLevel}:${this.baseStorageGold}:${this.baseStorageStones}`;
 
     const signature = [
       regionName,
@@ -2570,6 +2680,7 @@ export class RpgEngine {
       this.npc.behaviorMode,
       this.npc.weaponLevel,
       this.recruits.length,
+      baseSignature,
       npcBrainLabel,
       this.spriteSheet.isCustom ? this.spriteSheet.label : '',
     ].join('|');
@@ -2614,8 +2725,16 @@ export class RpgEngine {
         weaponName: ally.weaponName,
         weaponDamage: ally.weaponDamage,
         slimesDefeated: ally.slimesDefeated,
+        commandMode: ally.commandMode,
+        armorLevel: ally.armorLevel,
+        armorName: ally.armorName,
       })),
       maxCompanions: this.maxCompanions,
+      baseLevel: this.baseLevel,
+      baseStorageGold: this.baseStorageGold,
+      baseStorageStones: this.baseStorageStones,
+      baseUpgradeGoldCost: this.baseLevel === 1 ? 120 : this.baseLevel === 2 ? 250 : 0,
+      baseUpgradeStoneCost: this.baseLevel === 1 ? 12 : this.baseLevel === 2 ? 25 : 0,
       customSpriteName: this.spriteSheet.isCustom ? this.spriteSheet.label : null,
       npcStatus: {
         name: this.npc.name,
