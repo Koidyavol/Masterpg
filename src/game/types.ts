@@ -170,6 +170,12 @@ export interface RecruitSnapshot {
   role: RecruitRole;
   hp: number;
   maxHp: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  gold: number;
+  stones: number;
+  inventoryCapacity: number;
   weaponName: string;
   weaponDamage: number;
   slimesDefeated: number;
@@ -181,6 +187,7 @@ export type NpcBrainState =
   | 'loot'
   | 'rest'
   | 'seek_hospital'
+  | 'return_loot'
   | 'follow_player'
   | 'chat';
 
@@ -198,6 +205,10 @@ export interface NpcCompanion {
   isSprinting: boolean;
   hp: number;
   maxHp: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  inventoryCapacity: number;
   weaponLevel: number;
   weaponName: string;
   weaponDamage: number;
@@ -262,6 +273,12 @@ export interface HudSnapshot {
     brainLabel: string;
     hp: number;
     maxHp: number;
+    level: number;
+    xp: number;
+    xpToNext: number;
+    gold: number;
+    stones: number;
+    inventoryCapacity: number;
     slimesDefeated: number;
     behaviorMode: NpcBehaviorMode;
     weaponLevel: number;
