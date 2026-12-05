@@ -178,6 +178,7 @@ export interface RecruitSnapshot {
   gold: number;
   stones: number;
   inventoryCapacity: number;
+  weaponLevel: number;
   weaponName: string;
   weaponDamage: number;
   slimesDefeated: number;
