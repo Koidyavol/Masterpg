@@ -76,6 +76,50 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Configure Google Cloud Maven Central mirror
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          mirror = "https://maven-central-asia.storage-download.googleapis.com/maven2/"
+          changed = 0
+
+          for path in Path("android").rglob("*"):
+              if not path.is_file():
+                  continue
+
+              name = path.name.lower()
+              if name.endswith(".gradle.kts"):
+                  pattern = r"(?m)^([ \\t]*)mavenCentral\\(\\)[ \\t]*$"
+                  def replacement(match):
+                      indent = match.group(1)
+                      return (
+                          f'{indent}maven {{ url = uri("{mirror}") }}\\n'
+                          f'{indent}mavenCentral()'
+                      )
+              elif name.endswith(".gradle"):
+                  pattern = r"(?m)^([ \\t]*)mavenCentral\\(\\)[ \\t]*$"
+                  def replacement(match):
+                      indent = match.group(1)
+                      return (
+                          f'{indent}maven {{ url "{mirror}" }}\\n'
+                          f'{indent}mavenCentral()'
+                      )
+              else:
+                  continue
+
+              original = path.read_text(encoding="utf-8")
+              updated, count = re.subn(pattern, replacement, original)
+              if count:
+                  path.write_text(updated, encoding="utf-8")
+                  changed += count
+
+          if changed == 0:
+              raise SystemExit("No mavenCentral() declarations found; mirror was not configured.")
+          print(f"Added Google Cloud Maven Central mirror before {changed} Maven Central declaration(s).")
+          PY
+
       - name: Build Debug APK
         run: |
           cd android
