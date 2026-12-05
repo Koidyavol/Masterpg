@@ -86,7 +86,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClo
               <span className="font-pixel text-sm">Kontrak Petualang</span>
             </div>
             <p className="mt-2 text-xs sm:text-sm text-[#c5d1c8] leading-relaxed">
-              Gunakan emas hasil berburu monster untuk memanggil anggota baru. Setiap petarung memiliki kelas, HP, dan kekuatan serangan berbeda. Mereka akan mengikuti Tuan, melawan slime, serta mengumpulkan hasil buruan untuk tim.
+              Gunakan emas hasil berburu monster untuk memanggil anggota baru. Setiap petarung punya level dan kemampuan berbeda. Mereka menjelajah sendiri, berburu slime, mengumpulkan hasil ke tas masing-masing, lalu kembali menyerahkannya saat tas penuh.
             </p>
             <div className="grid grid-cols-2 gap-2 mt-4">
               <button type="button" disabled={gold < 50 || freeSlots < 1} onClick={() => pull(1)} className="rounded-md py-3 px-2 bg-[#a36e22] hover:bg-[#c18b35] disabled:bg-[#303a32] disabled:text-[#77857a] text-[#fff5d6] font-pixel text-xs shadow-[0_3px_0_#684516] disabled:shadow-none">
@@ -146,6 +146,16 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClo
                       <div className="text-[11px] text-[#9cb0a1]">{member.role} · {member.weaponName}</div>
                       <div className="mt-1.5 h-1.5 rounded-full overflow-hidden bg-[#080e0a]">
                         <div className="h-full bg-[#34d399]" style={{ width: `${(member.hp / Math.max(1, member.maxHp)) * 100}%` }} />
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#c4b5fd] font-mono-tabular">
+                        <span>Level {member.level}</span>
+                        <span>{member.xp}/{member.xpToNext} EXP</span>
+                      </div>
+                      <div className="mt-1 h-1.5 rounded-full overflow-hidden bg-[#080e0a]">
+                        <div className="h-full bg-[#a78bfa]" style={{ width: `${Math.min(100, (member.xp / Math.max(1, member.xpToNext)) * 100)}%` }} />
+                      </div>
+                      <div className="mt-1.5 text-[10px] text-[#b5c2b8]">
+                        Tas {member.gold + member.stones}/{member.inventoryCapacity} · {member.gold} Emas · {member.stones} Batu
                       </div>
                     </div>
                     <div className="text-right text-[10px] font-mono-tabular text-[#cbd5ce]">
