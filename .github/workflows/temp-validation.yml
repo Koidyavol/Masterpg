@@ -1,4 +1,5 @@
 name: Temporary source validation
+# Runs TypeScript checks and production bundling for the current main branch.
 
 on:
   push:
