@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Coins, Crown, Sparkles, Users, X } from 'lucide-react';
-import { RecruitSnapshot } from '../game/types';
+import { NpcCommandMode, RecruitSnapshot } from '../game/types';
 
 interface RecruitModalProps {
   gold: number;
   companions: RecruitSnapshot[];
   maxCompanions: number;
   onRecruit: (count: 1 | 5) => RecruitSnapshot[];
+  onSetCommand: (memberId: string, mode: NpcCommandMode) => void;
   onClose: () => void;
 }
 
@@ -17,7 +18,7 @@ const rarityStyles: Record<RecruitSnapshot['rarity'], { text: string; border: st
   Legendary: { text: 'text-amber-300', border: 'border-amber-400/80', label: 'Legendaris' },
 };
 
-export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClose }: RecruitModalProps) {
+export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSetCommand, onClose }: RecruitModalProps) {
   const [lastPull, setLastPull] = useState<RecruitSnapshot[]>([]);
   const [message, setMessage] = useState('');
   const freeSlots = Math.max(0, maxCompanions - companions.length);
@@ -114,6 +115,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClo
                         <span className={`text-[10px] font-bold ${style.text}`}>{style.label}</span>
                       </div>
                       <div className="mt-1 text-[11px] text-[#b3a5c8]">{member.role} · {member.weaponName}</div>
+                      <div className="mt-1 text-[10px] text-[#bda0ed]">{member.armorName} · {Math.round(member.armorLevel * 15)}% pertahanan</div>
                       <div className="mt-2 flex items-center justify-between text-[11px] font-mono-tabular text-[#dfd6ed]">
                         <span>HP {member.hp}/{member.maxHp}</span>
                         <span>DMG {member.weaponDamage}</span>
@@ -144,6 +146,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClo
                         <span className={`text-[10px] ${style.text}`}>{index === 0 ? 'Anggota awal' : style.label}</span>
                       </div>
                       <div className="text-[11px] text-[#b3a5c8]">{member.role} · {member.weaponName}</div>
+                      <div className="text-[10px] text-[#bda0ed]">{member.armorName} · {Math.round(member.armorLevel * 15)}% pertahanan</div>
                       <div className="mt-1.5 h-1.5 rounded-full overflow-hidden bg-[#080e0a]">
                         <div className="h-full bg-[#a889da]" style={{ width: `${(member.hp / Math.max(1, member.maxHp)) * 100}%` }} />
                       </div>
@@ -156,6 +159,23 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onClo
                       </div>
                       <div className="mt-1.5 text-[10px] text-[#c2b6d4]">
                         Tas {member.gold + member.stones}/{member.inventoryCapacity} · {member.gold} Emas · {member.stones} Batu
+                      </div>
+                      <div className="mt-2 grid grid-cols-4 gap-1">
+                        {([
+                          ['autonomous', 'Mandiri'],
+                          ['follow', 'Ikut'],
+                          ['guard', 'Jaga'],
+                          ['hunt', 'Berburu'],
+                        ] as const).map(([mode, label]) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => onSetCommand(member.id, mode)}
+                            className={`rounded px-1 py-1.5 text-[9px] font-semibold border transition-colors ${member.commandMode === mode ? 'bg-[#b99be2] text-[#1a1425] border-[#d4b8f7]' : 'bg-[#302443] text-[#d8cce8] border-[#705889] hover:bg-[#48365d]'}`}
+                          >
+                            {label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                     <div className="text-right text-[10px] font-mono-tabular text-[#dfd6ed]">
