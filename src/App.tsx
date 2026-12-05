@@ -3,6 +3,7 @@ import { FacilityModal } from './components/FacilityModal';
 import { GameHud } from './components/GameHud';
 import { InventoryModal } from './components/InventoryModal';
 import { PauseModal } from './components/PauseModal';
+import { RecruitModal } from './components/RecruitModal';
 import { TitleScreen } from './components/TitleScreen';
 import { gameAudio } from './game/audio';
 import { RpgEngine } from './game/engine';
@@ -35,6 +36,10 @@ const INITIAL_HUD: HudSnapshot = {
   slimesDefeated: 0,
   gold: 0,
   inventory: [],
+  companions: [
+    { id: 'npc_hana', name: 'Hana', rarity: 'Common', role: 'Ksatria', hp: 6, maxHp: 6, weaponName: 'Katana Besi', weaponDamage: 1, slimesDefeated: 0 },
+  ],
+  maxCompanions: 6,
   customSpriteName: null,
   npcStatus: {
     name: 'Hana',
@@ -130,6 +135,22 @@ export default function App() {
     engineRef.current?.setGameState('INVENTORY');
   }, []);
 
+  const handleOpenRecruit = useCallback(() => {
+    gameAudio.playUiClick();
+    setGameState('RECRUIT');
+    engineRef.current?.setGameState('RECRUIT');
+  }, []);
+
+  const handleRecruit = useCallback((count: 1 | 5) => {
+    return engineRef.current?.recruitGacha(count) ?? [];
+  }, []);
+
+  const handleCloseRecruit = useCallback(() => {
+    gameAudio.playUiClick();
+    setGameState('PLAYING');
+    engineRef.current?.setGameState('PLAYING');
+  }, []);
+
   const handleCraftPotion = useCallback(() => {
     engineRef.current?.craftSlimePotion();
   }, []);
@@ -193,11 +214,13 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onOpenPause={handleOpenPause}
           onOpenInventory={handleOpenInventory}
+          onOpenRecruit={handleOpenRecruit}
           onBindMinimap={handleBindMinimap}
           onAdvanceDialogue={() => engineRef.current?.triggerInteract()}
           onSelectDialogueChoice={(choiceId) => engineRef.current?.handleDialogueChoice(choiceId)}
           onTouchMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
           onTouchDash={() => engineRef.current?.triggerTouchDash()}
+          onTouchAttack={() => engineRef.current?.triggerTouchAttack()}
           onTouchInteract={() => engineRef.current?.triggerInteract()}
         />
       )}
@@ -235,12 +258,23 @@ export default function App() {
           playerHp={hud.hp}
           playerMaxHp={hud.maxHp}
           npcStatus={hud.npcStatus}
+          companions={hud.companions}
           inventory={hud.inventory}
           onHealHospital={() => engineRef.current?.healAtHospital()}
           onUpgradeWeapon={() => engineRef.current?.upgradeNpcWeapon()}
           onBuyPotion={(id) => engineRef.current?.buyShopItem(id)}
           onSellSlimeStone={(qty) => engineRef.current?.sellSlimeStone(qty)}
           onClose={() => engineRef.current?.closeFacility()}
+        />
+      )}
+
+      {gameState === 'RECRUIT' && (
+        <RecruitModal
+          gold={hud.gold}
+          companions={hud.companions}
+          maxCompanions={hud.maxCompanions}
+          onRecruit={handleRecruit}
+          onClose={handleCloseRecruit}
         />
       )}
 
