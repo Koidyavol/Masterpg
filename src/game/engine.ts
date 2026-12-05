@@ -6,6 +6,7 @@ import {
   WEAPON_TIERS,
 } from './facilities';
 import {
+  awardNpcExperience,
   buildNpcDialogue,
   createAutonomousNpc,
   drawNpcThoughtBubble,
@@ -623,18 +624,72 @@ export class RpgEngine {
         onCollectLoot: (drop) => {
           const idx = this.lootDrops.indexOf(drop);
           if (idx === -1) return;
-          this.lootDrops.splice(idx, 1);
+
+          const freeSpace = Math.max(0, ally.inventoryCapacity - ally.gold - ally.stones);
+          if (freeSpace <= 0) {
+            ally.brainState = 'return_loot';
+            ally.waypoints = [];
+            return;
+          }
+
+          const collected = Math.min(drop.amount, freeSpace);
+          drop.amount -= collected;
+          if (drop.amount <= 0) this.lootDrops.splice(idx, 1);
+
           const nearPlayer =
             Math.hypot(ally.x - this.player.x, ally.y - this.player.y) < 165;
           if (drop.type === 'gold') {
-            ally.gold += drop.amount;
+            ally.gold += collected;
             if (nearPlayer) gameAudio.playCoinPickup();
-            setNpcThought(ally, `+${drop.amount} Emas!`);
+            setNpcThought(ally, `+${collected} Emas!`);
           } else {
-            ally.stones += drop.amount;
+            ally.stones += collected;
             if (nearPlayer) gameAudio.playItemPickup();
-            setNpcThought(ally, `+${drop.amount} Batu Slime!`);
+            setNpcThought(ally, `+${collected} Batu Slime!`);
           }
+
+          if (ally.gold + ally.stones >= ally.inventoryCapacity) {
+            ally.brainState = 'return_loot';
+            ally.waypoints = [];
+            setNpcThought(ally, 'Tas penuh! Mengantar hasil...', 2.4, true);
+          }
+          this.pushHud(true);
+        },
+        onDeliverLoot: (ally) => {
+          const deliveredGold = ally.gold;
+          const deliveredStones = ally.stones;
+          if (deliveredGold <= 0 && deliveredStones <= 0) return;
+
+          ally.gold = 0;
+          ally.stones = 0;
+          this.gold += deliveredGold;
+          this.inventoryCounts.slime_stone += deliveredStones;
+
+          if (deliveredGold > 0) {
+            this.floatingTexts.push({
+              x: this.player.x,
+              y: this.player.y - 18,
+              vy: -20,
+              text: `+${deliveredGold} Emas dari ${ally.name}`,
+              color: '#fde047',
+              life: 0,
+              maxLife: 1.05,
+            });
+          }
+          if (deliveredStones > 0) {
+            this.floatingTexts.push({
+              x: this.player.x,
+              y: this.player.y - 27,
+              vy: -20,
+              text: `+${deliveredStones} Batu Slime`,
+              color: '#6ee7b7',
+              life: 0,
+              maxLife: 1.05,
+            });
+          }
+
+          gameAudio.playCoinPickup();
+          setNpcThought(ally, 'Hasil buruan sudah kuserahkan!', 2.5, true);
           this.pushHud(true);
         },
         onHealEffect: (x, y, text) => {
@@ -1230,7 +1285,20 @@ export class RpgEngine {
       slime.respawnTimer = 14;
       if (attacker) {
         attacker.slimesDefeated += 1;
-        setNpcThought(attacker, 'Kena kau!', 1.8);
+        const expGain =
+          slime.variant === 'king' ? 120 : slime.variant === 'blue' ? 45 : 25;
+        awardNpcExperience(attacker, expGain);
+        if (nearPlayer) {
+          this.floatingTexts.push({
+            x: attacker.x,
+            y: attacker.y - 18,
+            vy: -17,
+            text: `+${expGain} EXP`,
+            color: '#c4b5fd',
+            life: 0,
+            maxLife: 0.85,
+          });
+        }
       } else {
         this.slimesDefeated += 1;
       }
@@ -1536,11 +1604,13 @@ export class RpgEngine {
       ally.weaponName = role === 'Pemburu' ? 'Keris Pemburu' : role === 'Penjaga' ? 'Pedang Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
       ally.rarity = rarity;
       ally.role = role;
-      ally.behaviorMode = 'companion';
-      ally.brainState = 'follow_player';
-      ally.currentGoalLabel = 'Pemain';
+      ally.behaviorMode = 'autonomous';
+      ally.brainState = 'explore';
+      ally.currentGoalLabel = 'Jelajah Eldoria';
       ally.waypoints = [];
-      ally.thoughtText = 'Siap bertempur bersama!';
+      ally.brainTimer = 0.25 + Math.random() * 1.2;
+      ally.thoughtText = 'Aku akan menjelajah sendiri!';
+      ally.inventoryCapacity = 20;
       ally.thoughtTimer = 3.2;
       ally.thoughtCooldown = 0;
       this.recruits.push(ally);
@@ -1551,6 +1621,12 @@ export class RpgEngine {
         role,
         hp: ally.hp,
         maxHp: ally.maxHp,
+        level: ally.level,
+        xp: ally.xp,
+        xpToNext: ally.xpToNext,
+        gold: ally.gold,
+        stones: ally.stones,
+        inventoryCapacity: ally.inventoryCapacity,
         weaponName: ally.weaponName,
         weaponDamage: ally.weaponDamage,
         slimesDefeated: ally.slimesDefeated,
@@ -2540,6 +2616,12 @@ export class RpgEngine {
         role: ally.role ?? 'Ksatria',
         hp: ally.hp,
         maxHp: ally.maxHp,
+        level: ally.level,
+        xp: ally.xp,
+        xpToNext: ally.xpToNext,
+        gold: ally.gold,
+        stones: ally.stones,
+        inventoryCapacity: ally.inventoryCapacity,
         weaponName: ally.weaponName,
         weaponDamage: ally.weaponDamage,
         slimesDefeated: ally.slimesDefeated,
@@ -2551,6 +2633,12 @@ export class RpgEngine {
         brainLabel: npcBrainLabel,
         hp: this.npc.hp,
         maxHp: this.npc.maxHp,
+        level: this.npc.level,
+        xp: this.npc.xp,
+        xpToNext: this.npc.xpToNext,
+        gold: this.npc.gold,
+        stones: this.npc.stones,
+        inventoryCapacity: this.npc.inventoryCapacity,
         slimesDefeated: this.npc.slimesDefeated,
         behaviorMode: this.npc.behaviorMode,
         weaponLevel: this.npc.weaponLevel,
