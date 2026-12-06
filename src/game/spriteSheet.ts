@@ -561,3 +561,96 @@ export function loadCustomSpriteSheet(
     reader.readAsDataURL(file);
   });
 }
+
+
+/**
+ * Loads the compressed recruit atlas from binary chunks and builds one 4x4
+ * directional sheet per recruit. Source atlas is 18x8 poses (6 x 4 characters,
+ * with 3 x 2 poses per character).
+ */
+export const NPC_RECRUIT_ATLAS_PART_URLS = [
+  '/assets/aistudio/npc_recruit_atlas.part1.bin',
+  '/assets/aistudio/npc_recruit_atlas.part2.bin',
+  '/assets/aistudio/npc_recruit_atlas.part3.bin',
+];
+
+export async function loadCharacterSpriteAtlasFromUrl(
+  partUrls: string[],
+  characterIds: string[]
+): Promise<Map<string, SpriteSheetData>> {
+  const loadedParts = await Promise.all(partUrls.map(async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Gagal memuat bagian atlas: ${url}`);
+    return new Uint8Array(await response.arrayBuffer());
+  }));
+  const totalLength = loadedParts.reduce((total, part) => total + part.length, 0);
+  const imageBytes = new Uint8Array(totalLength);
+  let offset = 0;
+  loadedParts.forEach((part) => {
+    imageBytes.set(part, offset);
+    offset += part.length;
+  });
+  const objectUrl = URL.createObjectURL(new Blob([imageBytes.buffer as ArrayBuffer], { type: 'image/png' }));
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Gagal membaca atlas NPC recruit.'));
+      image.src = objectUrl;
+    });
+
+    const atlasCols = 6;
+    const poseCols = 3;
+    const frameWidth = Math.floor(img.width / (atlasCols * poseCols));
+    const frameHeight = Math.floor(img.height / 8);
+    if (frameWidth <= 0 || frameHeight <= 0 || img.width !== frameWidth * 18 || img.height !== frameHeight * 8) {
+      throw new Error('Ukuran atlas NPC tidak sesuai grid 18x8.');
+    }
+
+    const frameLayout: Array<Array<[number, number]>> = [
+      [[1, 0], [0, 0], [1, 0], [2, 0]],
+      [[1, 1], [0, 1], [1, 1], [2, 1]],
+      [[0, 1], [0, 1], [0, 1], [0, 1]],
+      [[2, 1], [2, 1], [2, 1], [2, 1]],
+    ];
+    const sheets = new Map<string, SpriteSheetData>();
+
+    characterIds.slice(0, 24).forEach((characterId, index) => {
+      const groupCol = index % atlasCols;
+      const groupRow = Math.floor(index / atlasCols);
+      const canvas = document.createElement('canvas');
+      canvas.width = frameWidth * 4;
+      canvas.height = frameHeight * 4;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = false;
+
+      frameLayout.forEach((directionFrames, directionRow) => {
+        directionFrames.forEach(([poseCol, poseRow], frameCol) => {
+          const sourceCol = groupCol * poseCols + poseCol;
+          const sourceRow = groupRow * 2 + poseRow;
+          const sx = sourceCol * frameWidth;
+          const sy = sourceRow * frameHeight;
+          ctx.drawImage(img, sx, sy, frameWidth, frameHeight,
+            frameCol * frameWidth, directionRow * frameHeight, frameWidth, frameHeight);
+        });
+      });
+
+      sheets.set(characterId, {
+        source: canvas,
+        frameWidth,
+        frameHeight,
+        cols: 4,
+        rows: 4,
+        rowMap: { down: 0, up: 1, left: 2, right: 3 },
+        isCustom: false,
+        label: `Recruit Atlas - ${characterId}`,
+      });
+    });
+
+    return sheets;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}

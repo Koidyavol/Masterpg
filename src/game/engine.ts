@@ -23,6 +23,8 @@ import { getCharacterInnateSkill } from './innateSkills';
 import {
   createDefaultSpriteSheet,
   loadSpriteSheetFromUrl,
+  loadCharacterSpriteAtlasFromUrl,
+  NPC_RECRUIT_ATLAS_PART_URLS,
   AKARI_SPRITE_LABEL,
   AKARI_SPRITE_URL,
   KUROHA_SPRITE_LABEL,
@@ -101,6 +103,7 @@ export class RpgEngine {
   private npcSpriteSheet: SpriteSheetData;
   private kurohaSpriteSheet: SpriteSheetData;
   private akariSpriteSheet: SpriteSheetData;
+  private characterSpriteSheets: Map<string, SpriteSheetData> = new Map();
   private npc: NpcCompanion;
   private recruits: NpcCompanion[] = [];
   private baseLevel = 1;
@@ -229,6 +232,7 @@ export class RpgEngine {
     this.loadNpcSprite();
     this.loadKurohaSprite();
     this.loadAkariSprite();
+    this.loadRecruitAtlasSprites();
 
     // Seed ambient drifting fireflies/pollen across the world
     for (let i = 0; i < 95; i++) {
@@ -306,6 +310,17 @@ export class RpgEngine {
       })
       .catch(() => {
         // Keep the default sprite if Akari's custom asset cannot load.
+      });
+  }
+
+  private loadRecruitAtlasSprites(): void {
+    const characterIds = GACHA_CHARACTER_ROSTER.slice(0, 24).map((character) => character.id);
+    loadCharacterSpriteAtlasFromUrl(NPC_RECRUIT_ATLAS_PART_URLS, characterIds)
+      .then((sheets) => {
+        this.characterSpriteSheets = sheets;
+      })
+      .catch(() => {
+        // Use the normal NPC sheet if the recruit atlas cannot be loaded.
       });
   }
 
@@ -2478,11 +2493,14 @@ export class RpgEngine {
   }
 
   private drawNpc(ctx: CanvasRenderingContext2D, npc: NpcCompanion): void {
+    const atlasSheet = npc.characterId
+      ? this.characterSpriteSheets.get(npc.characterId)
+      : undefined;
     const sheet = npc.spriteId === 'kuroha'
       ? this.kurohaSpriteSheet
       : npc.spriteId === 'akari'
         ? this.akariSpriteSheet
-        : this.npcSpriteSheet;
+        : atlasSheet ?? this.npcSpriteSheet;
     const nx = npc.x;
     const ny = npc.y;
 
@@ -2491,7 +2509,7 @@ export class RpgEngine {
 
     const row = sheet.rowMap[npc.facing] ?? 0;
     const col = npc.isMoving ? Math.floor(npc.animDistance) % sheet.cols : 0;
-    const isHiRes = npc.spriteId === 'akari' || sheet.frameHeight > 64;
+    const isHiRes = Boolean(atlasSheet) || npc.spriteId === 'akari' || sheet.frameHeight > 64;
     const drawH = isHiRes ? 24 : 16;
     const drawW = (sheet.frameWidth / sheet.frameHeight) * drawH;
     const idleBreath = !npc.isMoving ? Math.sin(this.elapsedTime * 3.1 + 1.2) * 0.024 : 0;
