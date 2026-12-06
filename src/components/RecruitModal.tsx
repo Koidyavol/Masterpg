@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Coins, Crown, Sparkles, Users, X, ChevronDown, ChevronUp, Star } from 'lucide-react';
 import { CompanionSkillPath, NpcCommandMode, RecruitSnapshot } from '../game/types';
 import { GACHA_CHARACTER_ROSTER, GACHA_RARITY_ORDER } from '../game/gachaRoster';
+import { getCharacterInnateSkill } from '../game/innateSkills';
 import { SkillTreeModal } from './SkillTreeModal';
 
 interface RecruitModalProps {
@@ -136,13 +137,17 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
                     <div key={rarity} className="rounded border border-[#383044] bg-[#120e1a] p-2">
                       <div className={`mb-2 text-[10px] font-bold ${style.text}`}>{style.label} · {group.length}</div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                        {group.map((character) => (
-                          <div key={character.id} className="rounded border border-[#383044] bg-[#1b1724] p-2">
-                            <div className="text-[11px] font-semibold text-[#f1eafa]">{character.name}</div>
-                            <div className="mt-0.5 text-[9px] text-[#b3a5c8]">{character.role} · {character.epithet}</div>
-                            <div className="mt-1 text-[8px] text-[#867a96]">ID sprite: {character.id}</div>
-                          </div>
-                        ))}
+                        {group.map((character) => {
+                          const innate = getCharacterInnateSkill(character.id, character.rarity, character.role);
+                          return (
+                            <div key={character.id} className="rounded border border-[#383044] bg-[#1b1724] p-2">
+                              <div className="text-[11px] font-semibold text-[#f1eafa]">{character.name}</div>
+                              <div className="mt-0.5 text-[9px] text-[#b3a5c8]">{character.role} · {character.epithet}</div>
+                              <div className="mt-1 text-[9px] text-[#e9c989]">✦ {innate.name}</div>
+                              <div className="mt-1 text-[8px] text-[#867a96]">ID sprite: {character.id}</div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   );
@@ -178,6 +183,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {lastPull.map((member) => {
                   const style = rarityStyles[member.rarity];
+                  const innate = getCharacterInnateSkill(member.characterId, member.rarity, member.role);
                   return (
                     <div key={member.id} className={`rounded border bg-[#201a2b] p-3 ${style.border}`}>
                       <div className="flex items-center gap-2">
@@ -198,6 +204,11 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
                         </div>
                       </div>
                       <div className="mt-1 text-[11px] text-[#b3a5c8]">{member.role} · {member.weaponName}</div>
+                      <div className="mt-2 rounded border border-[#70563a] bg-[#282015] p-2">
+                        <div className="text-[10px] font-semibold text-[#f6d58e]">✦ Skill Bawaan: {innate.name}</div>
+                        <div className="mt-1 text-[9px] leading-relaxed text-[#d7c6a7]">{innate.description}</div>
+                        <div className="mt-1 text-[9px] text-[#a99a83]">{innate.trigger}</div>
+                      </div>
                       <div className="mt-1 text-[10px] text-[#bda0ed]">{member.armorName} · {Math.round(member.armorLevel * 15)}% pertahanan</div>
                       <div className="mt-2 flex items-center justify-between text-[11px] font-mono-tabular text-[#dfd6ed]">
                         <span>HP {member.hp}/{member.maxHp}</span>
@@ -218,6 +229,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
             <div className="space-y-2">
               {companions.map((member, index) => {
                 const style = rarityStyles[member.rarity];
+                const innate = getCharacterInnateSkill(member.characterId, member.rarity, member.role);
                 return (
                   <div key={member.id} className={`flex items-center gap-3 rounded-md border bg-[#241d32] p-3 ${style.border}`}>
                     {member.spriteId ? (
@@ -239,6 +251,10 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
                       </div>
                       <div className="text-[11px] text-[#b3a5c8]">{member.role} · {member.weaponName}</div>
                       <div className="text-[10px] text-[#bda0ed]">{member.armorName} · {Math.round(member.armorLevel * 15)}% pertahanan</div>
+                      <div className="mt-1 rounded border border-[#66502f] bg-[#211b12] px-2 py-1.5">
+                        <div className="text-[9px] font-semibold text-[#f3d18a]">✦ {innate.name}</div>
+                        <div className="mt-0.5 text-[9px] leading-relaxed text-[#b9a98d]">{innate.description}</div>
+                      </div>
                       <div className="mt-1.5 h-1.5 rounded-full overflow-hidden bg-[#080e0a]">
                         <div className="h-full bg-[#a889da]" style={{ width: `${(member.hp / Math.max(1, member.maxHp)) * 100}%` }} />
                       </div>

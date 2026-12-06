@@ -8,6 +8,7 @@ import {
   WorldLootDrop,
 } from './types';
 import { getRegionName, TILE_SIZE } from './worldMap';
+import { getCharacterInnateSkill } from './innateSkills';
 
 interface Landmark {
   tx: number;
@@ -50,6 +51,9 @@ export function createAutonomousNpc(): NpcCompanion {
   return {
     id: 'npc_hana',
     name: 'Hana',
+    characterId: 'hana',
+    rarity: 'Common',
+    role: 'Ksatria',
     x: 56 * TILE_SIZE + 8,
     y: 61 * TILE_SIZE + 8,
     vx: 0,
@@ -59,8 +63,8 @@ export function createAutonomousNpc(): NpcCompanion {
     lastStepIndex: 0,
     isMoving: false,
     isSprinting: false,
-    hp: 6,
-    maxHp: 6,
+    hp: 7,
+    maxHp: 7,
     level: 1,
     xp: 0,
     xpToNext: 100,
@@ -238,7 +242,8 @@ function moveNpcWithSteering(
   dt: number,
   collidesAt: (px: number, py: number, hw: number, hh: number) => boolean
 ): number {
-  desiredSpeed *= 1 + npc.skillRanks.scout * 0.08;
+  const innateSkill = getCharacterInnateSkill(npc.characterId, npc.rarity ?? 'Common', npc.role ?? 'Ksatria');
+  desiredSpeed *= (1 + npc.skillRanks.scout * 0.08) * (1 + (innateSkill.effect.speedBonus ?? 0));
   const dx = targetX - npc.x;
   const dy = targetY - npc.y;
   const dist = Math.hypot(dx, dy);
@@ -355,7 +360,14 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
       while (diff < -Math.PI) diff += Math.PI * 2;
       if (Math.abs(diff) <= 1.35 || dist < 11) {
         npc.attackHitIds.add(slime.id);
-        const trainedDamage = npc.weaponDamage * (1 + npc.skillRanks.assault * 0.12);
+        const innateSkill = getCharacterInnateSkill(npc.characterId, npc.rarity ?? 'Common', npc.role ?? 'Ksatria');
+        const isCritical = Math.random() < (innateSkill.effect.criticalChance ?? 0);
+        const criticalMultiplier = isCritical ? (innateSkill.effect.criticalMultiplier ?? 1.5) : 1;
+        const trainedDamage = npc.weaponDamage
+          * (1 + npc.skillRanks.assault * 0.12)
+          * (1 + (innateSkill.effect.damageBonus ?? 0))
+          * criticalMultiplier;
+        if (isCritical) setNpcThought(npc, `${innateSkill.name}! Kritis!`, 1.2, true);
         ctx.onHitSlime(slime, dx, dy, dist, trainedDamage, npc.attackAngle);
       }
     }
@@ -548,7 +560,9 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
       if (npc.attackCooldown <= 0) {
         npc.attackAngle = aimAngle;
         npc.attackTimer = 0.16;
-        npc.attackCooldown = npc.role === 'Ronin' ? 0.32 : npc.role === 'Pemburu' ? 0.38 : 0.42;
+        const innateSkill = getCharacterInnateSkill(npc.characterId, npc.rarity ?? 'Common', npc.role ?? 'Ksatria');
+        const baseCooldown = npc.role === 'Ronin' ? 0.32 : npc.role === 'Pemburu' ? 0.38 : 0.42;
+        npc.attackCooldown = baseCooldown / (1 + (innateSkill.effect.attackSpeedBonus ?? 0));
         npc.attackSwingDir = npc.attackSwingDir === 1 ? -1 : 1;
         npc.attackHitIds.clear();
         npc.vx += Math.cos(aimAngle) * 42;

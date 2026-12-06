@@ -19,6 +19,7 @@ import {
 import { createTopLeftSlimes, drawSlime } from './slimes';
 import { GACHA_CHARACTER_ROSTER } from './gachaRoster';
 import { canUnlockSkill, SKILL_PATHS } from './skillTree';
+import { getCharacterInnateSkill } from './innateSkills';
 import {
   createDefaultSpriteSheet,
   loadSpriteSheetFromUrl,
@@ -694,13 +695,16 @@ export class RpgEngine {
           const collected = Math.min(drop.amount, freeSpace);
           drop.amount -= collected;
           if (drop.amount <= 0) this.lootDrops.splice(idx, 1);
+          const innateSkill = getCharacterInnateSkill(ally.characterId, ally.rarity ?? 'Common', ally.role ?? 'Ksatria');
+          const bonusGold = drop.type === 'gold' && freeSpace > collected && collected > 0
+            && Math.random() < (innateSkill.effect.lootBonusChance ?? 0) ? 1 : 0;
 
           const nearPlayer =
             Math.hypot(ally.x - this.player.x, ally.y - this.player.y) < 165;
           if (drop.type === 'gold') {
-            ally.gold += collected;
+            ally.gold += collected + bonusGold;
             if (nearPlayer) gameAudio.playCoinPickup();
-            setNpcThought(ally, `+${collected} Emas!`);
+            setNpcThought(ally, bonusGold ? `+${collected} Emas + bonus skill!` : `+${collected} Emas!`);
           } else {
             ally.stones += collected;
             if (nearPlayer) gameAudio.playItemPickup();
@@ -1336,6 +1340,15 @@ export class RpgEngine {
         const expGain =
           slime.variant === 'king' ? 120 : slime.variant === 'blue' ? 45 : 25;
         awardNpcExperience(attacker, expGain);
+        const innateSkill = getCharacterInnateSkill(attacker.characterId, attacker.rarity ?? 'Common', attacker.role ?? 'Ksatria');
+        const healOnKill = innateSkill.effect.healOnKill ?? 0;
+        if (healOnKill > 0 && attacker.hp < attacker.maxHp) {
+          const restored = Math.min(healOnKill, attacker.maxHp - attacker.hp);
+          attacker.hp += restored;
+          if (nearPlayer && restored >= 0.1) {
+            this.floatingTexts.push({ x: attacker.x, y: attacker.y - 27, vy: -22, text: `+${restored.toFixed(1)} HP`, color: '#6ee7b7', life: 0, maxLife: 0.7 });
+          }
+        }
         if (nearPlayer) {
           this.floatingTexts.push({
             x: attacker.x,
@@ -1646,8 +1659,9 @@ export class RpgEngine {
         ally.x = this.npc.x + 18 + i * 5;
         ally.y = this.npc.y + 12;
       }
-      ally.hp = base.hp + hpBonus;
-      ally.maxHp = ally.hp;
+      const innateSkill = getCharacterInnateSkill(characterId, rarity, role);
+      ally.maxHp = base.hp + hpBonus + (innateSkill.effect.maxHpBonus ?? 0);
+      ally.hp = ally.maxHp;
       ally.weaponDamage = base.damage + damageBonus;
       ally.weaponLevel = base.weaponLevel;
       ally.weaponName = role === 'Pemburu' ? 'Keris Pemburu' : role === 'Penjaga' ? 'Pedang Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
@@ -2065,7 +2079,8 @@ export class RpgEngine {
           distToAlly >= slime.radius + 5
         ) continue;
 
-        const incomingDamage = Math.max(0.2, 1 - ally.armorDefense - ally.skillRanks.guardian * 0.08);
+        const innateSkill = getCharacterInnateSkill(ally.characterId, ally.rarity ?? 'Common', ally.role ?? 'Ksatria');
+        const incomingDamage = Math.max(0.15, 1 - ally.armorDefense - ally.skillRanks.guardian * 0.08 - (innateSkill.effect.damageReduction ?? 0));
         ally.hp = Math.max(0, ally.hp - incomingDamage);
         ally.invulnTimer = 0.95;
         const kInv = 1 / Math.max(0.01, distToAlly);
