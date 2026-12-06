@@ -165,12 +165,22 @@ export type NpcBehaviorMode = 'autonomous';
 export type RecruitRarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
 export type RecruitRole = 'Ksatria' | 'Ronin' | 'Penjaga' | 'Pemburu';
 
+export type CompanionSkillPath = 'assault' | 'guardian' | 'scout';
+export interface CompanionSkillRanks {
+  assault: number;
+  guardian: number;
+  scout: number;
+}
+
 export interface RecruitSnapshot {
   id: string;
   name: string;
   rarity: RecruitRarity;
   role: RecruitRole;
   spriteId?: 'kuroha' | 'akari';
+  characterId?: string;
+  skillPoints: number;
+  skillRanks: CompanionSkillRanks;
   hp: number;
   maxHp: number;
   level: number;
@@ -223,6 +233,9 @@ export interface NpcCompanion {
   rarity?: RecruitRarity;
   role?: RecruitRole;
   spriteId?: 'kuroha' | 'akari';
+  characterId?: string;
+  skillPoints: number;
+  skillRanks: CompanionSkillRanks;
   invulnTimer: number;
   dashTimer: number;
   dashCooldown: number;

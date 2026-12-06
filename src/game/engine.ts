@@ -17,6 +17,8 @@ import {
   updateAutonomousNpc,
 } from './npc';
 import { createTopLeftSlimes, drawSlime } from './slimes';
+import { GACHA_CHARACTER_ROSTER } from './gachaRoster';
+import { canUnlockSkill, SKILL_PATHS } from './skillTree';
 import {
   createDefaultSpriteSheet,
   loadSpriteSheetFromUrl,
@@ -1605,31 +1607,25 @@ export class RpgEngine {
 
     this.gold -= cost;
     const results: RecruitSnapshot[] = [];
-    const firstNames = ['Aren', 'Raka', 'Mira', 'Sora', 'Kael', 'Luna', 'Damar', 'Nara', 'Tara', 'Riven', 'Kirana', 'Bima', 'Elara', 'Reno', 'Ayla', 'Davin'];
-    const surnames = ['Valen', 'Arden', 'Raven', 'Ashford', 'Windell', 'Morrow', 'Eld', 'Veyra'];
-    const rolePool: RecruitRole[] = ['Ksatria', 'Ronin', 'Penjaga', 'Pemburu'];
-
     for (let i = 0; i < count; i++) {
       const roll = Math.random() * 100;
-      const alreadyHasKuroha = [this.npc, ...this.recruits].some((ally) => ally.spriteId === 'kuroha');
-      const alreadyHasAkari = [this.npc, ...this.recruits].some((ally) => ally.spriteId === 'akari');
+      const existingAllies = [this.npc, ...this.recruits];
+      const alreadyHasKuroha = existingAllies.some((ally) => ally.characterId === 'kuroha');
+      const alreadyHasAkari = existingAllies.some((ally) => ally.characterId === 'akari');
       const isKuroha = !alreadyHasKuroha && roll < 1;
       const isAkari = !alreadyHasAkari && roll >= 1 && roll < 2;
       const isExclusiveRecruit = isKuroha || isAkari;
       const rarity: RecruitRarity =
         roll < 3 ? 'Legendary' : roll < 14 ? 'Epic' : roll < 42 ? 'Rare' : 'Common';
-      const role: RecruitRole = isExclusiveRecruit ? 'Ronin' : rolePool[Math.floor(Math.random() * rolePool.length)];
-      let name = isKuroha ? 'Kuroha' : isAkari ? 'Akari' : '';
-      if (!isExclusiveRecruit) {
-        for (let attempt = 0; attempt < 24; attempt++) {
-          const candidate = `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${surnames[Math.floor(Math.random() * surnames.length)]}`;
-          if (![this.npc, ...this.recruits].some((ally) => ally.name === candidate)) {
-            name = candidate;
-            break;
-          }
-        }
-        if (!name) name = `Petarung ${this.recruitCounter + 1}`;
-      }
+      const normalPool = GACHA_CHARACTER_ROSTER.filter((character) => character.rarity === rarity);
+      const availablePool = normalPool.filter(
+        (character) => !existingAllies.some((ally) => ally.characterId === character.id)
+      );
+      const pool = availablePool.length > 0 ? availablePool : normalPool;
+      const selectedProfile = isExclusiveRecruit ? null : pool[Math.floor(Math.random() * pool.length)];
+      const name = isKuroha ? 'Kuroha' : isAkari ? 'Akari' : selectedProfile?.name ?? `Petarung ${this.recruitCounter + 1}`;
+      const role: RecruitRole = isExclusiveRecruit ? 'Ronin' : selectedProfile?.role ?? 'Ksatria';
+      const characterId = isKuroha ? 'kuroha' : isAkari ? 'akari' : selectedProfile?.id ?? 'wanderer';
 
       const stats: Record<RecruitRarity, { hp: number; damage: number; weaponLevel: number }> = {
         Common: { hp: 5, damage: 1, weaponLevel: 1 },
@@ -1657,6 +1653,7 @@ export class RpgEngine {
       ally.weaponName = role === 'Pemburu' ? 'Keris Pemburu' : role === 'Penjaga' ? 'Pedang Penjaga' : role === 'Ronin' ? 'Katana Ronin' : 'Pedang Ksatria';
       ally.rarity = rarity;
       ally.role = role;
+      ally.characterId = characterId;
       ally.spriteId = isKuroha ? 'kuroha' : isAkari ? 'akari' : undefined;
       ally.behaviorMode = 'autonomous';
       ally.brainState = 'explore';
@@ -1674,6 +1671,9 @@ export class RpgEngine {
         rarity,
         role,
         spriteId: ally.spriteId,
+        characterId: ally.characterId,
+        skillPoints: ally.skillPoints,
+        skillRanks: { ...ally.skillRanks },
         hp: ally.hp,
         maxHp: ally.maxHp,
         level: ally.level,
@@ -1695,6 +1695,28 @@ export class RpgEngine {
     gameAudio.playCoinsTrade();
     this.pushHud(true);
     return results;
+  }
+
+  public unlockCompanionSkill(memberId: string, pathId: import('./types').CompanionSkillPath): boolean {
+    const ally = [this.npc, ...this.recruits].find((member) => member.id === memberId);
+    const path = SKILL_PATHS.find((item) => item.id === pathId);
+    if (!ally || !path || !canUnlockSkill(ally.level, ally.skillPoints, ally.skillRanks, path)) return false;
+
+    const nextRank = ally.skillRanks[pathId] + 1;
+    ally.skillRanks = { ...ally.skillRanks, [pathId]: nextRank };
+    ally.skillPoints -= 1;
+
+    if (pathId === 'guardian') {
+      ally.maxHp += 2;
+      ally.hp = Math.min(ally.maxHp, ally.hp + 2);
+    } else if (pathId === 'scout') {
+      ally.inventoryCapacity += 4;
+    }
+
+    setNpcThought(ally, `${path.nodes[nextRank - 1].name} dipelajari!`, 2.4, true);
+    gameAudio.playHealOrCraft();
+    this.pushHud(true);
+    return true;
   }
 
   public upgradeNpcWeapon(): boolean {
@@ -2043,7 +2065,7 @@ export class RpgEngine {
           distToAlly >= slime.radius + 5
         ) continue;
 
-        const incomingDamage = Math.max(0.35, 1 - ally.armorDefense);
+        const incomingDamage = Math.max(0.2, 1 - ally.armorDefense - ally.skillRanks.guardian * 0.08);
         ally.hp = Math.max(0, ally.hp - incomingDamage);
         ally.invulnTimer = 0.95;
         const kInv = 1 / Math.max(0.01, distToAlly);
@@ -2776,6 +2798,9 @@ export class RpgEngine {
         rarity: ally.rarity ?? 'Common',
         role: ally.role ?? 'Ksatria',
         spriteId: ally.spriteId,
+        characterId: ally.characterId,
+        skillPoints: ally.skillPoints,
+        skillRanks: { ...ally.skillRanks },
         hp: ally.hp,
         maxHp: ally.maxHp,
         level: ally.level,

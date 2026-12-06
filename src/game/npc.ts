@@ -64,6 +64,8 @@ export function createAutonomousNpc(): NpcCompanion {
     level: 1,
     xp: 0,
     xpToNext: 100,
+    skillPoints: 0,
+    skillRanks: { assault: 0, guardian: 0, scout: 0 },
     inventoryCapacity: 20,
     weaponLevel: 1,
     weaponName: 'Katana Besi',
@@ -145,6 +147,7 @@ export function awardNpcExperience(npc: NpcCompanion, amount: number): void {
   while (npc.xp >= npc.xpToNext) {
     npc.xp -= npc.xpToNext;
     npc.level += 1;
+    npc.skillPoints += 1;
     npc.xpToNext = 100 + (npc.level - 1) * 50;
     npc.maxHp += 1;
     npc.hp = Math.min(npc.maxHp, npc.hp + 2);
@@ -235,6 +238,7 @@ function moveNpcWithSteering(
   dt: number,
   collidesAt: (px: number, py: number, hw: number, hh: number) => boolean
 ): number {
+  desiredSpeed *= 1 + npc.skillRanks.scout * 0.08;
   const dx = targetX - npc.x;
   const dy = targetY - npc.y;
   const dist = Math.hypot(dx, dy);
@@ -351,7 +355,8 @@ export function updateAutonomousNpc(npc: NpcCompanion, ctx: NpcUpdateContext): v
       while (diff < -Math.PI) diff += Math.PI * 2;
       if (Math.abs(diff) <= 1.35 || dist < 11) {
         npc.attackHitIds.add(slime.id);
-        ctx.onHitSlime(slime, dx, dy, dist, npc.weaponDamage, npc.attackAngle);
+        const trainedDamage = npc.weaponDamage * (1 + npc.skillRanks.assault * 0.12);
+        ctx.onHitSlime(slime, dx, dy, dist, trainedDamage, npc.attackAngle);
       }
     }
   }

@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Coins, Crown, Sparkles, Users, X } from 'lucide-react';
-import { NpcCommandMode, RecruitSnapshot } from '../game/types';
+import { Coins, Crown, Sparkles, Users, X, ChevronDown, ChevronUp, Star } from 'lucide-react';
+import { CompanionSkillPath, NpcCommandMode, RecruitSnapshot } from '../game/types';
+import { GACHA_CHARACTER_ROSTER, GACHA_RARITY_ORDER } from '../game/gachaRoster';
+import { SkillTreeModal } from './SkillTreeModal';
 
 interface RecruitModalProps {
   gold: number;
@@ -8,6 +10,7 @@ interface RecruitModalProps {
   maxCompanions: number;
   onRecruit: (count: 1 | 5) => RecruitSnapshot[];
   onSetCommand: (memberId: string, mode: NpcCommandMode) => void;
+  onUnlockSkill: (memberId: string, path: CompanionSkillPath) => void;
   onClose: () => void;
 }
 
@@ -18,9 +21,12 @@ const rarityStyles: Record<RecruitSnapshot['rarity'], { text: string; border: st
   Legendary: { text: 'text-amber-300', border: 'border-amber-400/80', label: 'Legendaris' },
 };
 
-export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSetCommand, onClose }: RecruitModalProps) {
+export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSetCommand, onUnlockSkill, onClose }: RecruitModalProps) {
   const [lastPull, setLastPull] = useState<RecruitSnapshot[]>([]);
   const [message, setMessage] = useState('');
+  const [showRoster, setShowRoster] = useState(false);
+  const [skillMemberId, setSkillMemberId] = useState<string | null>(null);
+  const skillMember = companions.find((member) => member.id === skillMemberId) ?? null;
   const freeSlots = Math.max(0, maxCompanions - companions.length);
 
   const pull = (count: 1 | 5) => {
@@ -111,6 +117,38 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
                 <div className="mt-1 text-[11px] text-[#cdb5bc]">Karakter unik. Hanya dapat direkrut satu kali dalam satu sesi permainan.</div>
               </div>
             </div>
+          </div>
+
+          <div className="rounded-md border border-[#5b466f] bg-[#171222] overflow-hidden">
+            <button type="button" onClick={() => setShowRoster((value) => !value)} className="w-full flex items-center justify-between gap-3 p-3 text-left hover:bg-[#241b32]">
+              <div>
+                <div className="font-pixel text-xs text-[#e9dff5]">Daftar Calon Recruit · {GACHA_CHARACTER_ROSTER.length} NPC</div>
+                <div className="mt-1 text-[10px] text-[#a99bbd]">Nama, role, dan rarity sudah disiapkan. Sprite menyusul dari Tuan.</div>
+              </div>
+              {showRoster ? <ChevronUp className="w-4 h-4 text-[#d8cce8]" /> : <ChevronDown className="w-4 h-4 text-[#d8cce8]" />}
+            </button>
+            {showRoster && (
+              <div className="px-3 pb-3 space-y-2">
+                {GACHA_RARITY_ORDER.map((rarity) => {
+                  const group = GACHA_CHARACTER_ROSTER.filter((character) => character.rarity === rarity);
+                  const style = rarityStyles[rarity];
+                  return (
+                    <div key={rarity} className="rounded border border-[#383044] bg-[#120e1a] p-2">
+                      <div className={`mb-2 text-[10px] font-bold ${style.text}`}>{style.label} · {group.length}</div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {group.map((character) => (
+                          <div key={character.id} className="rounded border border-[#383044] bg-[#1b1724] p-2">
+                            <div className="text-[11px] font-semibold text-[#f1eafa]">{character.name}</div>
+                            <div className="mt-0.5 text-[9px] text-[#b3a5c8]">{character.role} · {character.epithet}</div>
+                            <div className="mt-1 text-[8px] text-[#867a96]">ID sprite: {character.id}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="rounded-md border border-[#785c91] bg-gradient-to-br from-[#1d3024] to-[#1a1526] p-4">
@@ -231,6 +269,10 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
                           </button>
                         ))}
                       </div>
+                      <button type="button" onClick={() => setSkillMemberId(member.id)} className="mt-2 w-full flex items-center justify-center gap-2 rounded border border-[#80609e] bg-[#342448] hover:bg-[#48305f] px-2 py-2 text-[10px] font-semibold text-[#f0e5ff]">
+                        <Star className="w-3.5 h-3.5" />
+                        Skill Tree · {member.skillPoints} Poin
+                      </button>
                     </div>
                     <div className="text-right text-[10px] font-mono-tabular text-[#dfd6ed]">
                       <div>HP {member.hp}/{member.maxHp}</div>
@@ -251,6 +293,7 @@ export function RecruitModal({ gold, companions, maxCompanions, onRecruit, onSet
           </button>
         </div>
       </div>
+      {skillMember && <SkillTreeModal member={skillMember} onUnlock={onUnlockSkill} onClose={() => setSkillMemberId(null)} />}
     </div>
   );
 }
